@@ -1,0 +1,40 @@
+# P3 · WebGPU Live 舞台仓库 · 忽略规则
+
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+build/
+target/
+.vite/
+*.tsbuildinfo
+
+# 环境与凭据
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 缓存 / 日志
+*.log
+.cache/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 大素材（VRM 模型 / 音频 / 纹理）：默认不入库，仅保留目录占位
+assets/*
+!assets/.gitkeep
+*.vrm
+*.vrma
+*.glb
+*.fbx
+*.wav
+*.mp3
+*.flac
+*.hdr
+*.ktx2
