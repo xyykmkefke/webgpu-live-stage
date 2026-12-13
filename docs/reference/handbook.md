@@ -1,6 +1,6 @@
 # P3 参考 · 竞品评估与工程避坑
 
-> 来源：工作区根目录 `interest_projects_handbook.md` 第三章「项目 3」，按项目切分。本仓库内独立维护；完整三项目版见根目录。
+> 来源：工作区 `_local/interest_projects_handbook.md` 第三章「项目 3」，按项目切分。本仓库内独立维护；完整三项目版见工作区 `_local/`（仅本地、不入库）。
 
 ## 三、项目 3：WebGPU 二次元 Live 舞台与音频律动伴侣
 
