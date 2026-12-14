@@ -35,3 +35,28 @@
 - 竞品对照：shinyflvre/Mate-Engine、KADHIRAVANEG/DesktopCompanion
 
 > 完整链接见根目录 `interest_projects_handbook.md` 第三章。
+---
+
+## 6. 对 P2 的依赖与规避（设计红线）
+
+> 背景：P2 透明外壳的判定级 soak 未闭合（仅 G0 8h 得 CONDITIONAL GO，未跑 G2 30Hz / G4 hide-show，且非干净机）。P3 复用 P2 透明穿透窗口，必须规避其未验证的极限工况。
+
+**复用范围（只许用 P2 已验证的稳定子集）**
+- 透明窗口 + `noRedirectionBitmap` + 状态去抖穿透 + 30Hz 轮询 + 窗口事件/吸附条。
+- **禁止**复制或依赖 P2 的高频 `setIgnoreCursorEvents` 翻转、窗口 hide/show 切换逻辑。
+
+**红线 R1 — 双模切换禁用 hide/show**
+- 伴侣 ↔ 舞台切换只在一个常驻窗口内完成：透明度/尺寸/内容渐变 + 穿透开合；**不得隐藏/销毁/新建窗口**，不得走 minimize/restore（#15947 触发路径）。
+
+**红线 R2 — 绝不高频 toggle**
+- LookAt / 点击微反馈 / 眨眼等交互不得导致 `setIgnoreCursorEvents` 高频翻转；沿用 P2 滞回去抖 + 低频切换。
+
+**红线 R3 — 黑屏自恢复**
+- 检测 DWM/合成异常时，重绘同窗口内容恢复，**不靠 hide/show 重建**。
+
+**红线 R4 — 独立 worst-case 验收**
+- P3 不替 P2 的 CONDITIONAL 背书；P3 用真实负载（WebGPU 渲染 + 双模切换 + 伴侣点击）独立跑一次 worst-case soak。
+- 验收只认：≥60fps、音画 <30ms、且该 worst-case 下零黑屏/零崩溃。
+
+**闭合联动**
+- 待 P2 判定级（G2/G4 + 干净机）出 GO → 可放宽 R1 采用更多形态；出 NO-GO → R1 的「同窗口切换」即回退形态，P3 不改架构即成立。
