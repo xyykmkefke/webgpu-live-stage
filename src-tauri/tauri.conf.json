@@ -18,7 +18,8 @@
         "resizable": true,
         "transparent": true,
         "decorations": false,
-        "alwaysOnTop": true
+        "alwaysOnTop": true,
+        "noRedirectionBitmap": true
       }
     ],
     "security": {
