@@ -89,6 +89,19 @@ dragHandle.style.cssText =
   'position:fixed;left:50%;top:10px;transform:translateX(-50%);color:#aab;background:rgba(20,22,30,.6);padding:4px 14px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;user-select:none;cursor:move';
 document.body.appendChild(dragHandle);
 
+// 双模切换按钮：舞台(全身+地面/星光) ↔ 伴侣(近景半身)。
+let companion = false;
+const modeBtn = document.createElement('div');
+modeBtn.textContent = '舞台';
+modeBtn.style.cssText =
+  'position:fixed;right:12px;top:10px;color:#aab;background:rgba(20,22,30,.6);padding:4px 12px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;user-select:none;cursor:pointer';
+document.body.appendChild(modeBtn);
+modeBtn.addEventListener('click', () => {
+  companion = !companion;
+  modeBtn.textContent = companion ? '伴侣' : '舞台';
+  stage.setCompanion(companion);
+});
+
 async function loadAudio(file: File): Promise<void> {
   try {
     await reactor.loadFile(file);
@@ -212,6 +225,7 @@ async function main(): Promise<void> {
   let pixelRatio = maxPixelRatio;
   let accTime = 0;
   let accFrames = 0;
+  let camLookY = 1.0;
 
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
@@ -219,15 +233,25 @@ async function main(): Promise<void> {
     const bands = reactor.getBands();
     const now = performance.now();
     stage.update(bands, delta);
-    // 顶部拖动条 + 底部音频条作为可交互不穿透区（可拖动窗口 / 点击或拖放音频）。
+    // 顶部拖动条 + 底部音频条 + 模式按钮作为可交互不穿透区。
     passthrough.setExtraRects([
       dragHandle.getBoundingClientRect(),
       audioHint.getBoundingClientRect(),
+      modeBtn.getBoundingClientRect(),
     ]);
 
-    // 舞台律动：低频（鼓点）驱动灯光脉冲与相机节拍微震。
+    // 舞台律动：低频（鼓点）驱动灯光脉冲。
     keyLight.intensity = BASE_KEY_INTENSITY + bands.low * 3.2;
-    camera.position.z = BASE_CAMERA_Z + Math.sin(now * 0.02) * bands.low * 0.03;
+
+    // 双模：伴侣(近景半身) ↔ 舞台(全身+地面/星光)，相机平滑过渡 + 低频节拍微震。
+    const camTarget = companion
+      ? { y: 1.5, z: 1.75, look: 1.45 }
+      : { y: 1.25, z: BASE_CAMERA_Z, look: 1.0 };
+    const k = Math.min(1, delta * 3.5);
+    camera.position.y += (camTarget.y - camera.position.y) * k;
+    camera.position.z += (camTarget.z + Math.sin(now * 0.02) * bands.low * 0.03 - camera.position.z) * k;
+    camLookY += (camTarget.look - camLookY) * k;
+    camera.lookAt(0, camLookY, 0);
 
     if (controller) {
       camera.updateMatrixWorld();

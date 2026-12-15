@@ -11,10 +11,11 @@ export class Stage {
     THREE.OctahedronGeometry,
     THREE.MeshBasicMaterial
   >;
+  private readonly floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshStandardMaterial>;
 
   constructor(scene: THREE.Scene) {
     // 地面：深色圆盘（承接主光与霓虹）。
-    const floor = new THREE.Mesh(
+    this.floor = new THREE.Mesh(
       new THREE.CircleGeometry(4, 64),
       new THREE.MeshStandardMaterial({
         color: 0x101018,
@@ -22,8 +23,8 @@ export class Stage {
         roughness: 0.9,
       }),
     );
-    floor.rotation.x = -Math.PI / 2;
-    scene.add(floor);
+    this.floor.rotation.x = -Math.PI / 2;
+    scene.add(this.floor);
 
     // 霓虹环：角色脚下的发光环，随低频脉冲。
     this.ring = new THREE.Mesh(
@@ -53,6 +54,13 @@ export class Stage {
     }
     this.stars.instanceMatrix.needsUpdate = true;
     scene.add(this.stars);
+  }
+
+  /** 伴侣模式：隐藏舞台元素（地面/霓虹环/星光），只留角色。 */
+  setCompanion(on: boolean): void {
+    this.floor.visible = !on;
+    this.ring.visible = !on;
+    this.stars.visible = !on;
   }
 
   update(bands: AudioBands, delta: number): void {
