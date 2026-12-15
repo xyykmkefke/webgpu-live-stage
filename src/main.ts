@@ -4,6 +4,7 @@ import { createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
+import { Tts } from './audio/tts';
 import { Stage } from './stage/stage';
 import { Passthrough } from './shell/passthrough';
 
@@ -81,6 +82,24 @@ fileInput.type = 'file';
 fileInput.accept = 'audio/*';
 fileInput.style.display = 'none';
 document.body.appendChild(fileInput);
+
+// TTS：输入文字回车 → 角色开口朗读（驱动说话口型）。
+const tts = new Tts();
+const chatInput = document.createElement('input');
+chatInput.type = 'text';
+chatInput.placeholder = '输入让角色说的话，回车朗读';
+chatInput.style.cssText =
+  'position:fixed;left:12px;top:10px;width:220px;color:#cde;background:rgba(20,22,30,.72);border:1px solid #345;border-radius:999px;padding:5px 12px;font:12px system-ui,sans-serif;z-index:9;outline:none';
+document.body.appendChild(chatInput);
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const text = chatInput.value.trim();
+    if (text) {
+      tts.speak(text);
+      chatInput.value = '';
+    }
+  }
+});
 
 // 顶部拖动条：无边框窗口靠它移动（data-tauri-drag-region），并设为可交互不穿透。
 const dragHandle = document.createElement('div');
@@ -281,6 +300,7 @@ async function main(): Promise<void> {
       audioHint.getBoundingClientRect(),
       modeBtn.getBoundingClientRect(),
       actionBtn.getBoundingClientRect(),
+      chatInput.getBoundingClientRect(),
     ]);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲。
@@ -303,8 +323,15 @@ async function main(): Promise<void> {
         .copy(raycaster.ray.origin)
         .addScaledVector(raycaster.ray.direction, LOOK_DISTANCE);
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
-      controller.setMouthOpen(mouthOpenFromMid(bands.mid));
-      controller.setMouthIh(bands.high * 0.6);
+      if (tts.speaking) {
+        // 说话口型：用正弦近似张合（Web Speech 无音量信息）。
+        const talk = 0.5 + Math.sin(now * 0.018) * 0.4;
+        controller.setMouthOpen(talk);
+        controller.setMouthIh(0);
+      } else {
+        controller.setMouthOpen(mouthOpenFromMid(bands.mid));
+        controller.setMouthIh(bands.high * 0.6);
+      }
       controller.update(delta);
       if (vrm) passthrough.updateBox(vrm, camera);
     } else {
