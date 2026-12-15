@@ -108,6 +108,12 @@ async function main(): Promise<void> {
 
   await loadDefaultVRM();
 
+  // 自适应渲染分辨率：每 60 帧按平均帧时间微调 pixelRatio（>20ms 降、<17ms 升）。
+  const maxPixelRatio = Math.min(window.devicePixelRatio, 2);
+  let pixelRatio = maxPixelRatio;
+  let accTime = 0;
+  let accFrames = 0;
+
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const delta = clock.getDelta();
@@ -120,6 +126,25 @@ async function main(): Promise<void> {
       placeholder.rotation.y += delta * 0.8;
     }
     renderer.render(scene, camera);
+
+    accTime += delta;
+    accFrames++;
+    if (accFrames >= 60) {
+      const avg = accTime / accFrames;
+      let next = pixelRatio;
+      if (avg > 1 / 50 && pixelRatio > 1) {
+        next = Math.max(1, pixelRatio - 0.25);
+      } else if (avg < 1 / 58 && pixelRatio < maxPixelRatio) {
+        next = Math.min(maxPixelRatio, pixelRatio + 0.25);
+      }
+      if (next !== pixelRatio) {
+        pixelRatio = next;
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+      accTime = 0;
+      accFrames = 0;
+    }
   });
 }
 
