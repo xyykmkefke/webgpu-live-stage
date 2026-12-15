@@ -202,11 +202,9 @@ async function main(): Promise<void> {
   try {
     const { listen } = await import('@tauri-apps/api/event');
     await listen<[number, number]>('cursor-pos', (e) => {
-      const dpr = window.devicePixelRatio || 1;
-      const sw = (window.screen.width || window.innerWidth) * dpr;
-      const sh = (window.screen.height || window.innerHeight) * dpr;
-      pointerNdc.x = (e.payload[0] / sw) * 2 - 1;
-      pointerNdc.y = -((e.payload[1] / sh) * 2 - 1);
+      // 用窗口内坐标换算，修正非全屏窗口的视线偏移。
+      const ndc = passthrough.cursorToNdc(e.payload[0], e.payload[1]);
+      pointerNdc.set(ndc.x, ndc.y);
     });
   } catch {
     /* 非 Tauri 环境忽略 */
@@ -261,6 +259,7 @@ async function main(): Promise<void> {
         .addScaledVector(raycaster.ray.direction, LOOK_DISTANCE);
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
       controller.setMouthOpen(mouthOpenFromMid(bands.mid));
+      controller.setMouthIh(bands.high * 0.6);
       controller.update(delta);
       if (vrm) passthrough.updateBox(vrm, camera);
     } else {

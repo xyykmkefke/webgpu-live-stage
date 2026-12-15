@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { VRM } from '@pixiv/three-vrm';
+import { screenToNdc } from './coords';
 
 interface ScreenBox {
   minX: number;
@@ -62,6 +63,18 @@ export class Passthrough {
     } catch {
       /* 忽略 */
     }
+  }
+
+  /** 屏幕绝对坐标 → 窗口内 NDC（供视线使用，修正非全屏窗口的偏移）。 */
+  cursorToNdc(screenX: number, screenY: number): { x: number; y: number } {
+    return screenToNdc(
+      screenX,
+      screenY,
+      this.winPos.x,
+      this.winPos.y,
+      window.innerWidth * this.dpr,
+      window.innerHeight * this.dpr,
+    );
   }
 
   /** 每帧调用：把 VRM 世界包围盒投影为【窗口内】物理像素矩形。 */

@@ -1,68 +1,76 @@
 # P3 · WebGPU 二次元 Live 舞台与音频律动伴侣
 
 ## 定位
-不再把「坐在任务栏」当唯一卖点，而是结合 P1 的渲染管线与 P2 的透明穿透壳，主打「WebGPU 电影级 Live 舞台演出 + 实时音频物理律动 + 轻量桌面伴侣」双模一体化体验。
-
-## 归属边界
-- **负责**：VRM 1.0 WebGPU 卡通着色与防穿模物理、多频段音频口型 / 舞台律动、Live 舞台 ↔ 桌面伴侣双模切换、`.vrm` 拖拽热替换。
-- **不负责**：从零实现渲染管线 / 窗口外壳——分别复用 P1、P2。
-- **上游依赖**：**P1**（Bloom / 描边 / 粒子插件）、**P2**（Tauri 透明穿透外壳）。
+「WebGPU 实时 Live 舞台演出 + 音频物理律动 + 轻量桌面伴侣」双模一体。VRM 1.0 卡通角色随音乐口型/灯光/粒子联动，可作为透明穿透的桌面伴侣悬浮运行。
 
 ## 技术栈
-- **渲染**：Three.js `^0.169.0`（`three/webgpu` 的 `WebGPURenderer` + `three/tsl` 节点材质）
-- **模型**：`@pixiv/three-vrm` / `@pixiv/three-vrm-animation` `^3.0.0`
-- **构建**：Vite `^5.4.0` + TypeScript `^5.6.0`，测试 Vitest `^2.1.0`
-- **桌面壳**：Tauri 2（`@tauri-apps/cli` / `@tauri-apps/api` `^2.0.0`）
+- **渲染**：Three.js `^0.186`（`three/webgpu` WebGPURenderer + TSL）— 选 0.186 因 `MToonNodeMaterial` 需 r174+
+- **模型**：`@pixiv/three-vrm` / `three-vrm-animation` `^3.6`（MToon 卡通着色、SpringBone、表情、lookAt）
+- **桌面壳**：Tauri 2.12（`no_redirection_bitmap` 透明防黑屏 + 自建穿透/窗口事件/托盘，复刻 P2）
+- **构建/测试**：Vite 5 + TypeScript 5 + Vitest 2
+
+> 说明：P3 自包含——前端用 three 生态实现后处理/粒子（不引 P1 代码），桌面壳在自身 `src-tauri` 内实现（不依赖 P2 crate）；P1/P2 仅作设计参考。
 
 ## 前置条件
-- 支持 **WebGPU** 的浏览器（最新版 Chrome / Edge，或已开启 WebGPU 的同类浏览器）
-- **Node 18+**（推荐 Node 20）与 npm
-- **Rust** 工具链 + 各平台 Tauri 系统依赖（详见 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)）
-- **Git LFS**（`.vrm` / 音频 / 大纹理走 LFS，clone 前请 `git lfs install`）
+- **WebGPU 浏览器**（最新 Chrome / Edge）
+- **Node 18+** + npm
+- **Rust + MSVC（VS Build Tools）**（Tauri 编译；crates 建议配 rsproxy 镜像）
+- `.vrm` 模型 / 音频放 `assets/`（不入库，见「素材」）
 
 ## 快速开始
 ```bash
-# 1. 安装依赖
 npm install
-
-# 2A. 纯前端预览（浏览器内 WebGPU 实时渲染）
-npm run dev
-
-# 2B. 桌面壳模式（Tauri 透明/无边框/置顶窗口）
-npm run tauri:dev
+npm run dev            # 纯浏览器预览（WebGPU，端口 1422）
+npm run tauri dev      # 桌面透明壳模式（自起前端 + 编译 Rust 并弹窗）
+npm run tauri build -- --bundles nsis   # 打 NSIS 安装包（msi 同理）
 ```
 
-首次运行桌面壳会自动调用 `npm run dev` 拉起前端（`beforeDevCommand`），前端固定监听 `http://localhost:1421`。
+## 操作说明（桌面壳）
+| 操作 | 效果 |
+|---|---|
+| 拖入**音频文件**到窗口底部「♪ 条」或点击它 | 播放并驱动口型 / 灯光 / 粒子律动 |
+| 拖入 **`.vrm` / `.glb`** 到窗口 | 热替换角色模型 |
+| 按住顶部「✥ 拖动」条 | 移动窗口（无边框窗口的拖动手柄） |
+| 点右上角「舞台 / 伴侣」 | 切换 近景半身(伴侣) ↔ 全身+地面+星光(舞台) |
+| 鼠标移到角色/按钮之外的空白区 | 点击**穿透**到桌面；移回角色/控件即可交互 |
+| 关闭窗口 | 隐藏到系统托盘（不退出，规避 #15947）|
+
+> 穿透命中基于「光标屏幕坐标 − 窗口位置」换算到窗口内，故窗口可任意移动。
+
+## 打包产物（`src-tauri/target/release/`）
+| 产物 | 路径 |
+|---|---|
+| 免安装可执行 | `webgpu-live-stage.exe` |
+| NSIS 安装包 | `bundle/nsis/webgpu-live-stage_0.1.0_x64-setup.exe` |
+| MSI 安装包 | `bundle/msi/webgpu-live-stage_0.1.0_x64_en-US.msi` |
+
+> 构建产物在 `target/`（不入库），分发直接给 `setup.exe` / `.msi` 即可。
 
 ## 脚本
 | 脚本 | 说明 |
 |---|---|
-| `npm run dev` | 启动 Vite 开发服务器（端口 1421） |
-| `npm run build` | `tsc -b` 类型检查后 `vite build` 产出 `dist/` |
-| `npm run preview` | 预览已构建的产物 |
-| `npm run typecheck` | `tsc --noEmit` 纯类型检查 |
-| `npm test` | `vitest run` 运行单元测试 |
-| `npm run tauri` | 透传 Tauri CLI |
-| `npm run tauri:dev` | `tauri dev` 启动桌面壳开发模式 |
-| `npm run tauri:build` | `tauri build` 打包桌面应用 |
+| `npm run dev` | Vite 开发服务器（端口 1422） |
+| `npm run build` | 类型检查 + `vite build` → `dist/` |
+| `npm test` | Vitest 单测（vibe 频谱 / coords 坐标映射 / smoke） |
+| `npm run tauri dev` | 桌面壳开发模式 |
+| `npm run tauri build` | 打包桌面应用（`-- --bundles nsis/msi` 选格式） |
 
 ## 目录结构
 | 路径 | 用途 |
 |---|---|
-| `docs/` | 技术规格 `spec.md` 与参考资料 |
-| `src/main.ts` | WebGPU 入口：场景 / 相机 / 旋转立方体 / 渲染循环 / VRM 加载桩 |
-| `src/vrm/loader.ts` | `loadVRM(url)`：GLTFLoader + VRMLoaderPlugin 封装 |
-| `src/audio/vibe.ts` | 音频律动纯函数工具（音量/节拍映射，便于单测） |
-| `tests/smoke.test.ts` | Vitest 纯函数单测，不依赖 WebGPU / three 运行时 |
-| `assets/` | `.vrm` 模型 / 音频 / 舞台贴图（默认不入库，建议 LFS） |
-| `src-tauri/` | Tauri 2 桌面壳（Rust + `tauri.conf.json` + capabilities） |
-| `.github/workflows/ci.yml` | CI：类型检查 / 测试 / 构建 / `cargo check` |
+| `src/main.ts` | 入口：WebGPURenderer / 场景 / 相机 / 音频 / 舞台 / 穿透 / 渲染循环 |
+| `src/vrm/loader.ts` | `loadVRM(url)`：GLTFLoader + VRMLoaderPlugin + `MToonNodeMaterial` |
+| `src/vrm/controller.ts` | 眨眼 / 呼吸 / 视线(头+眼) / 口型(aa+ih) 驱动 |
+| `src/audio/analyser.ts` | 本地音频 → AnalyserNode 实时 FFT |
+| `src/audio/vibe.ts` | 频谱分频 / 口型映射纯函数（含单测） |
+| `src/stage/stage.ts` | 舞台地面 / 霓虹环 / 星光粒子，随频段律动 |
+| `src/shell/passthrough.ts` | 桌面穿透命中（坐标换算 + 盒/控件热区） |
+| `src/shell/coords.ts` | 屏幕坐标→窗口内 NDC 纯函数（含单测） |
+| `src-tauri/` | 自建 Tauri 透明壳（`pointer.rs` 光标轮询 / `window_events.rs` / tray） |
 
-## 素材放置
-- 大素材（`.vrm` / `.vrma` / `.glb` / `.hdr` / `.ktx2` / 音频）默认 **不入库**，由 `.gitignore` 忽略、`.gitattributes` 标记为 **Git LFS**。
-- 将模型放到 `assets/`，文件名默认 `default.vrm`；素材目录可通过 `.env` 的 `VITE_VRM_ASSETS_DIR` 覆盖（见 `.env.example`）。
+## 素材
+- 大素材（`.vrm/.vrma/.glb/.hdr/.ktx2/音频`）默认不入库、`.gitignore` 忽略。
+- 默认模型放 `assets/default.vrm`；目录可用 `.env` 的 `VITE_VRM_ASSETS_DIR` 覆盖。
 
 ## 许可
-MIT，详见 [`LICENSE`](LICENSE)。
-
-技术细节见 [`docs/spec.md`](docs/spec.md)。
+MIT，详见 [`LICENSE`](LICENSE)。规格见 [`docs/spec.md`](docs/spec.md)，计划见 [`docs/implementation-plan.md`](docs/implementation-plan.md)。

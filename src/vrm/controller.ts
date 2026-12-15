@@ -19,6 +19,7 @@ export class VrmController {
   private blinkClock = BLINK_DURATION; // >= DURATION 表示当前不在眨眼中
   private nextBlinkGap = 2.5;
   private mouthOpen = 0;
+  private mouthIh = 0;
 
   constructor(vrm: VRM, scene: THREE.Scene) {
     this.vrm = vrm;
@@ -48,6 +49,11 @@ export class VrmController {
   /** 口型：0..1 的张嘴幅度（驱动元音 aa）。 */
   setMouthOpen(value: number): void {
     this.mouthOpen = clamp01(value);
+  }
+
+  /** 辅口型：高频驱动的 ih（齿音/闭口音）幅度。 */
+  setMouthIh(value: number): void {
+    this.mouthIh = clamp01(value);
   }
 
   update(delta: number): void {
@@ -94,6 +100,7 @@ export class VrmController {
     const em = this.vrm.expressionManager;
     if (em) {
       em.setValue('aa', this.mouthOpen);
+      em.setValue('ih', this.mouthIh);
     }
   }
 
