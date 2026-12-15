@@ -206,6 +206,26 @@ saveBtn.addEventListener('click', () => {
   showReply('已保存 LLM 配置');
 });
 
+// 屏幕感知：前台窗口变化 → 气泡主动搭话（30s 冷却，仅气泡不自动语音）。
+let lastActiveExe = '';
+let lastTalkAt = 0;
+const APP_QUIPS: { re: RegExp; text: string }[] = [
+  { re: /code|vscode|idea|devenv|webstorm|sublime/i, text: '又在敲代码呀，记得让眼睛休息一下～' },
+  { re: /chrome|edge|firefox|browser/i, text: '在刷网页呢，看到什么有趣的了？' },
+  { re: /explorer|finder/i, text: '在整理文件呀～' },
+  { re: /mumu|emulator|game/i, text: '在玩游戏呀？' },
+];
+function onActiveApp(exe: string): void {
+  if (!exe || exe === lastActiveExe) return;
+  lastActiveExe = exe;
+  const now = performance.now();
+  if (now - lastTalkAt < 30000) return;
+  const hit = APP_QUIPS.find((q) => q.re.test(exe));
+  if (!hit) return;
+  lastTalkAt = now;
+  showReply(hit.text);
+}
+
 // 顶部拖动条：无边框窗口靠它移动（data-tauri-drag-region），并设为可交互不穿透。
 const dragHandle = document.createElement('div');
 dragHandle.setAttribute('data-tauri-drag-region', '');
@@ -376,6 +396,14 @@ async function main(): Promise<void> {
     });
   } catch {
     /* 非 Tauri 环境忽略 */
+  }
+
+  // 屏幕感知：监听前台窗口变化 → 主动搭话（复用后端 window_events）。
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    await listen<{ exe: string }>('active-window', (e) => onActiveApp(e.payload?.exe ?? ''));
+  } catch {
+    /* 浏览器环境忽略 */
   }
 
   window.addEventListener('resize', () => {
