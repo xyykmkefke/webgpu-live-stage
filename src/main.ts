@@ -108,7 +108,12 @@ window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer?.files?.[0];
-  if (f) void loadAudio(f);
+  if (!f) return;
+  if (/\.(vrm|glb)$/i.test(f.name)) {
+    void loadCustomVrm(f); // 拖入模型 → 换装
+  } else {
+    void loadAudio(f); // 其它 → 当作音频
+  }
 });
 
 function showFallback(message: string): void {
@@ -123,22 +128,42 @@ function showFallback(message: string): void {
   }
 }
 
+/** 挂载/替换 VRM 模型：移除旧模型与控制器，挂新的。 */
+async function mountVrm(url: string): Promise<void> {
+  const nextVrm = await loadVRM(url);
+  if (vrm) {
+    scene.remove(vrm.scene);
+    controller?.dispose();
+  }
+  vrm = nextVrm;
+  // VRM 1.0 正面朝 +Z，相机在 +Z，正对可见。
+  scene.add(vrm.scene);
+  controller = new VrmController(vrm, scene);
+  placeholder.visible = false;
+}
+
 /** 加载默认 VRM 模型；失败则退回占位立方体以保证渲染管线可用。 */
 async function loadDefaultVRM(): Promise<void> {
   const url = `${VRM_ASSETS_DIR}/${DEFAULT_VRM_FILE}`;
   try {
-    vrm = await loadVRM(url);
-    // VRM 1.0 模型正面朝 +Z，相机位于 +Z，正对可见，无需额外旋转。
-    scene.add(vrm.scene);
-    controller = new VrmController(vrm, scene);
-    placeholder.visible = false;
+    await mountVrm(url);
     console.info(`[VRM] 已加载默认模型：${url}`);
   } catch (error) {
-    console.warn(
-      `[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`,
-      error,
-    );
+    console.warn(`[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`, error);
     placeholder.visible = true;
+  }
+}
+
+/** 拖入 .vrm/.glb 热换装。 */
+async function loadCustomVrm(file: File): Promise<void> {
+  const url = URL.createObjectURL(file);
+  try {
+    await mountVrm(url);
+    console.info(`[VRM] 已换装：${file.name}`);
+  } catch (error) {
+    console.warn(`[VRM] 换装失败：${file.name}`, error);
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 

@@ -12,6 +12,7 @@ const HEAD_PITCH_LIMIT = 0.3; // 头部俯仰上限（弧度，≈17°）
  */
 export class VrmController {
   private readonly vrm: VRM;
+  private readonly scene: THREE.Scene;
   private readonly lookTarget = new THREE.Object3D();
   private readonly headWorld = new THREE.Vector3();
   private elapsed = 0;
@@ -21,6 +22,7 @@ export class VrmController {
 
   constructor(vrm: VRM, scene: THREE.Scene) {
     this.vrm = vrm;
+    this.scene = scene;
     scene.add(this.lookTarget);
     this.lookTarget.position.set(0, 1.2, 2.5);
     this.lookTarget.updateMatrixWorld();
@@ -29,6 +31,11 @@ export class VrmController {
       vrm.lookAt.target = this.lookTarget;
       vrm.lookAt.autoUpdate = true;
     }
+  }
+
+  /** 释放（换装时移除视线目标节点）。 */
+  dispose(): void {
+    this.scene.remove(this.lookTarget);
   }
 
   /** 外部（鼠标/相机/其他角色）驱动视线目标的世界坐标。 */
