@@ -4,6 +4,7 @@ import { VrmController } from './vrm/controller';
 
 const VRM_ASSETS_DIR = import.meta.env.VITE_VRM_ASSETS_DIR ?? './assets';
 const DEFAULT_VRM_FILE = 'default.vrm';
+const LOOK_DISTANCE = 2.5; // 视线目标沿鼠标射线的前方距离
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
 if (!canvas) {
@@ -45,8 +46,9 @@ scene.add(placeholder);
 let vrm: Awaited<ReturnType<typeof loadVRM>> | null = null;
 let controller: VrmController | null = null;
 
-// 视线：把指针 NDC 反投影到相机前方一点，作为 LookAt 目标。
+// 视线：指针 NDC → 射线 → 目标点，驱动眼睛/头部跟随。
 const pointerNdc = new THREE.Vector2(0, 0);
+const raycaster = new THREE.Raycaster();
 const lookWorld = new THREE.Vector3();
 window.addEventListener('pointermove', (event) => {
   pointerNdc.x = (event.clientX / window.innerWidth) * 2 - 1;
@@ -119,7 +121,10 @@ async function main(): Promise<void> {
     const delta = clock.getDelta();
     if (controller) {
       camera.updateMatrixWorld();
-      lookWorld.set(pointerNdc.x, pointerNdc.y, 0.5).unproject(camera);
+      raycaster.setFromCamera(pointerNdc, camera);
+      lookWorld
+        .copy(raycaster.ray.origin)
+        .addScaledVector(raycaster.ray.direction, LOOK_DISTANCE);
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
       controller.update(delta);
     } else {
