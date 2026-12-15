@@ -4,6 +4,7 @@ import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
 import { Stage } from './stage/stage';
+import { Passthrough } from './shell/passthrough';
 
 const VRM_ASSETS_DIR = import.meta.env.VITE_VRM_ASSETS_DIR ?? './assets';
 const DEFAULT_VRM_FILE = 'default.vrm';
@@ -16,12 +17,13 @@ if (!canvas) {
   throw new Error('未找到 #app canvas 元素');
 }
 
-const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearAlpha(0);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0b12);
+scene.background = null; // 透明：桌面伴侣模式下透出桌面
 
 const camera = new THREE.PerspectiveCamera(
   35,
@@ -53,6 +55,9 @@ scene.add(placeholder);
 
 let vrm: Awaited<ReturnType<typeof loadVRM>> | null = null;
 let controller: VrmController | null = null;
+
+// 桌面穿透（仅 Tauri 生效；浏览器下自动跳过）。
+const passthrough = new Passthrough();
 
 // 视线：指针 NDC → 射线 → 目标点，驱动眼睛/头部跟随。
 const pointerNdc = new THREE.Vector2(0, 0);
@@ -145,6 +150,8 @@ async function main(): Promise<void> {
     return;
   }
 
+  await passthrough.init();
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -179,6 +186,7 @@ async function main(): Promise<void> {
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
       controller.setMouthOpen(mouthOpenFromMid(bands.mid));
       controller.update(delta);
+      if (vrm) passthrough.updateBox(vrm, camera);
     } else {
       placeholder.rotation.y += delta * 0.8;
     }
