@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { loadVRM } from './vrm/loader';
+import { VrmController } from './vrm/controller';
 
 const VRM_ASSETS_DIR = import.meta.env.VITE_VRM_ASSETS_DIR ?? './assets';
 const DEFAULT_VRM_FILE = 'default.vrm';
@@ -17,46 +18,40 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0b12);
 
 const camera = new THREE.PerspectiveCamera(
-  50,
+  35,
   window.innerWidth / window.innerHeight,
   0.1,
   100,
 );
-camera.position.set(0, 1.4, 3);
-camera.lookAt(0, 1, 0);
+// VRM 约 1.5m 高；相机取半身/全身构图，从 +Z 看向原点。
+camera.position.set(0, 1.25, 2.6);
+camera.lookAt(0, 1.0, 0);
 
-scene.add(new THREE.AmbientLight(0xffffff, 1.2));
-const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
-keyLight.position.set(3, 5, 2);
+// MToon 卡通着色依赖光照环境：环境光保证阴影侧不过暗，方向光塑造主光。
+scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+keyLight.position.set(2, 4, 3);
 scene.add(keyLight);
 
-// 占位演示几何：接真实 VRM 前先以呼吸色调的立方体验证渲染管线是否通路。
-// 后续可替换为 TSL 节点材质做风格化着色（见 docs/spec.md）。
-const cube = new THREE.Mesh(
+// VRM 加载失败时的占位几何（呼吸色调立方体），默认隐藏。
+const placeholder = new THREE.Mesh(
   new THREE.BoxGeometry(1, 1, 1),
   new THREE.MeshStandardMaterial({ color: 0x66ccff }),
 );
-cube.position.y = 1;
-scene.add(cube);
+placeholder.position.y = 1;
+placeholder.visible = false;
+scene.add(placeholder);
 
 let vrm: Awaited<ReturnType<typeof loadVRM>> | null = null;
+let controller: VrmController | null = null;
 
-/**
- * TODO: 加载默认 VRM 模型。
- * 1. 将 .vrm 素材放入 assets/（默认不入库，建议 Git LFS 管理）。
- * 2. 通过 import.meta.env.VITE_VRM_ASSETS_DIR 配置素材目录（见 .env.example）。
- * 3. 加载后 scene.add(vrm.scene)，并在渲染循环中调用 vrm.update(delta)。
- */
-async function loadDefaultVRM(): Promise<void> {
-  const url = `${VRM_ASSETS_DIR}/${DEFAULT_VRM_FILE}`;
-  try {
-    vrm = await loadVRM(url);
-    scene.add(vrm.scene);
-    console.info(`[VRM] 已加载默认模型：${url}`);
-  } catch (error) {
-    console.warn(`[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`, error);
-  }
-}
+// 视线：把指针 NDC 反投影到相机前方一点，作为 LookAt 目标。
+const pointerNdc = new THREE.Vector2(0, 0);
+const lookWorld = new THREE.Vector3();
+window.addEventListener('pointermove', (event) => {
+  pointerNdc.x = (event.clientX / window.innerWidth) * 2 - 1;
+  pointerNdc.y = -(event.clientY / window.innerHeight) * 2 + 1;
+});
 
 function showFallback(message: string): void {
   const el = document.querySelector<HTMLDivElement>('#fallback');
@@ -67,6 +62,25 @@ function showFallback(message: string): void {
   const c = document.querySelector<HTMLCanvasElement>('#app');
   if (c) {
     c.style.display = 'none';
+  }
+}
+
+/** 加载默认 VRM 模型；失败则退回占位立方体以保证渲染管线可用。 */
+async function loadDefaultVRM(): Promise<void> {
+  const url = `${VRM_ASSETS_DIR}/${DEFAULT_VRM_FILE}`;
+  try {
+    vrm = await loadVRM(url);
+    // VRM 1.0 模型正面朝 +Z，相机位于 +Z，正对可见，无需额外旋转。
+    scene.add(vrm.scene);
+    controller = new VrmController(vrm, scene);
+    placeholder.visible = false;
+    console.info(`[VRM] 已加载默认模型：${url}`);
+  } catch (error) {
+    console.warn(
+      `[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`,
+      error,
+    );
+    placeholder.visible = true;
   }
 }
 
@@ -97,10 +111,13 @@ async function main(): Promise<void> {
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const delta = clock.getDelta();
-    cube.rotation.x += delta * 0.6;
-    cube.rotation.y += delta * 0.9;
-    if (vrm) {
-      vrm.update(delta);
+    if (controller) {
+      camera.updateMatrixWorld();
+      lookWorld.set(pointerNdc.x, pointerNdc.y, 0.5).unproject(camera);
+      controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
+      controller.update(delta);
+    } else {
+      placeholder.rotation.y += delta * 0.8;
     }
     renderer.render(scene, camera);
   });

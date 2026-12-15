@@ -29,17 +29,11 @@
 ## 4. 验收标准
 双模式稳定 **60fps**（伴侣模式支持自动降帧省电）；音画同步自然、音频-动作延迟 **< 30ms**；任意标准 `.vrm 1.0` 零配置拖拽加载。
 
-## 5. 关键参考链接
-- moeru-ai/airi、pixiv/three-vrm、portwatcher/headless-three-renderer
-- vlapky/three-vrm-lip-sync、mrxz/wLipSync、MisoraRyo/vrm-lipsync 博文
-- 竞品对照：shinyflvre/Mate-Engine、KADHIRAVANEG/DesktopCompanion
-
-> 完整链接见根目录 `interest_projects_handbook.md` 第三章。
----
-
-## 6. 对 P2 的依赖与规避（设计红线）
+## 5. 对 P2 的依赖与规避
 
 > 背景：P2 透明外壳的判定级 soak 未闭合（仅 G0 8h 得 CONDITIONAL GO，未跑 G2 30Hz / G4 hide-show，且非干净机）。P3 复用 P2 透明穿透窗口，必须规避其未验证的极限工况。
+
+**依赖点**：P3「伴侣模式」直接复用 P2 的 Tauri 透明穿透外壳（透明 / 无边框 / 置顶 + 低频穿透 + hide-to-tray 回退）作为运行底座，P3 不自研窗口外壳。故 P2 的未闭合项会沿外壳传导到 P3 伴侣模式的稳定性验收。
 
 **复用范围（只许用 P2 已验证的稳定子集）**
 - 透明窗口 + `noRedirectionBitmap` + 状态去抖穿透 + 30Hz 轮询 + 窗口事件/吸附条。
@@ -58,5 +52,14 @@
 - P3 不替 P2 的 CONDITIONAL 背书；P3 用真实负载（WebGPU 渲染 + 双模切换 + 伴侣点击）独立跑一次 worst-case soak。
 - 验收只认：≥60fps、音画 <30ms、且该 worst-case 下零黑屏/零崩溃。
 
+**验收前置**：P3 M3 验收中「伴侣模式长时间稳定无黑屏」一项，以上述 worst-case soak 通过或 P2 判定级闭合为前置；未闭合前该项标记「待判定」，不得以短时冒烟冒充。
+
 **闭合联动**
 - 待 P2 判定级（G2/G4 + 干净机）出 GO → 可放宽 R1 采用更多形态；出 NO-GO → R1 的「同窗口切换」即回退形态，P3 不改架构即成立。
+
+## 6. 关键参考链接
+- moeru-ai/airi、pixiv/three-vrm、portwatcher/headless-three-renderer
+- vlapky/three-vrm-lip-sync、mrxz/wLipSync、MisoraRyo/vrm-lipsync 博文
+- 竞品对照：shinyflvre/Mate-Engine、KADHIRAVANEG/DesktopCompanion
+
+> 完整链接见根目录 `interest_projects_handbook.md` 第三章。
