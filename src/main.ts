@@ -5,6 +5,7 @@ import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
 import { Tts } from './audio/tts';
+import { Stt } from './audio/stt';
 import { chat, loadLlmConfig, saveLlmConfig, type ChatMsg } from './ai/llm';
 import { Stage } from './stage/stage';
 import { Passthrough } from './shell/passthrough';
@@ -90,7 +91,7 @@ const chatInput = document.createElement('input');
 chatInput.type = 'text';
 chatInput.placeholder = '输入让角色说的话，回车朗读';
 chatInput.style.cssText =
-  'position:fixed;left:12px;top:10px;width:220px;color:#cde;background:rgba(20,22,30,.72);border:1px solid #345;border-radius:999px;padding:5px 12px;font:12px system-ui,sans-serif;z-index:9;outline:none';
+  'position:fixed;left:12px;top:10px;width:190px;color:#cde;background:rgba(20,22,30,.72);border:1px solid #345;border-radius:999px;padding:5px 12px;font:12px system-ui,sans-serif;z-index:9;outline:none';
 document.body.appendChild(chatInput);
 // 对话：回车 → LLM 回复（未配置 LLM 则直接朗读原文）。
 const CHAT_HISTORY: ChatMsg[] = [
@@ -140,8 +141,37 @@ chatInput.addEventListener('keydown', (e) => {
 const settingsBtn = document.createElement('div');
 settingsBtn.textContent = '⚙ LLM';
 settingsBtn.style.cssText =
-  'position:fixed;left:248px;top:10px;color:#aab;background:rgba(20,22,30,.6);padding:5px 10px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;cursor:pointer;user-select:none';
+  'position:fixed;left:262px;top:10px;color:#aab;background:rgba(20,22,30,.6);padding:5px 10px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;cursor:pointer;user-select:none';
 document.body.appendChild(settingsBtn);
+
+// 🎤 语音输入：点麦克风识别中文 → 送入对话。
+const micBtn = document.createElement('div');
+micBtn.textContent = '🎤';
+micBtn.style.cssText =
+  'position:fixed;left:208px;top:10px;color:#aab;background:rgba(20,22,30,.6);padding:5px 9px;border-radius:999px;font:13px system-ui,sans-serif;z-index:9;cursor:pointer;user-select:none';
+document.body.appendChild(micBtn);
+const stt = new Stt();
+micBtn.addEventListener('click', () => {
+  if (!stt.supported) {
+    showReply('当前环境不支持语音识别，请用 Chrome / Edge 浏览器打开');
+    return;
+  }
+  micBtn.textContent = '● 听…';
+  const ok = stt.start(
+    (text) => {
+      showReply(`🎤 ${text}`);
+      void sendChat(text);
+    },
+    () => {
+      micBtn.textContent = '🎤';
+    },
+  );
+  if (!ok) {
+    micBtn.textContent = '🎤';
+    showReply('语音识别启动失败');
+  }
+});
+
 const settingsPanel = document.createElement('div');
 settingsPanel.style.cssText =
   'position:fixed;left:12px;top:44px;width:290px;color:#cde;background:rgba(20,22,30,.94);border:1px solid #345;border-radius:12px;padding:10px;font:12px system-ui,sans-serif;z-index:11;display:none;flex-direction:column;gap:6px';
@@ -377,6 +407,7 @@ async function main(): Promise<void> {
       actionBtn.getBoundingClientRect(),
       chatInput.getBoundingClientRect(),
       settingsBtn.getBoundingClientRect(),
+      micBtn.getBoundingClientRect(),
       settingsPanel.getBoundingClientRect(),
     ]);
 
