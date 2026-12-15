@@ -16,36 +16,55 @@ interface CssRect {
 }
 
 /**
- * 桌面穿透：监听后端 `cursor-pos`（物理像素），判断光标是否落在
- * 【角色屏幕包围盒】或【额外可交互矩形(拖动条/音频条)】内：
- * 命中 → 不穿透（可交互/可接收拖放/可拖动窗口）；否则 → 穿透到桌面。
- * 仅在 Tauri 桌面环境生效；纯浏览器 dev 下静默跳过。
+ * 桌面穿透命中：后端 `cursor-pos` 是【屏幕绝对物理像素】，而角色盒/交互条是
+ * 【窗口内物理像素】——必须减去窗口位置(winPos)换算到窗口内再比较，否则窗口不在屏幕(0,0)
+ * 时命中会整体偏移（点按钮穿透到后层 / 全部 miss）。
+ *
+ * 默认「不穿透」(可交互)；光标落在角色盒/交互条之外的空白 → 才穿透到桌面。
+ * 仅在 Tauri 生效，浏览器 dev 下跳过。
  */
 export class Passthrough {
-  private win: { setIgnoreCursorEvents: (ignore: boolean) => Promise<void> } | null = null;
-  private lastIgnore = true;
+  private win: {
+    setIgnoreCursorEvents: (ignore: boolean) => Promise<void>;
+    outerPosition?: () => Promise<{ x: number; y: number }>;
+  } | null = null;
+  private lastIgnore = false;
+  private lastInside = true;
   private box: ScreenBox = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private extras: ScreenBox[] = [];
+  private winPos = { x: 0, y: 0 };
   private readonly dpr = window.devicePixelRatio || 1;
-  private readonly margin = 10; // 角色包围盒外扩（逻辑像素，滞回缓冲）
-  private static readonly HOLD_MS = 120;
-  private lastInside = false;
-  private lastSwitch = 0;
+  private readonly margin = 14; // 热区外扩（逻辑像素）
 
   async init(): Promise<void> {
     try {
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
       const { listen } = await import('@tauri-apps/api/event');
       this.win = getCurrentWindow();
-      await this.win.setIgnoreCursorEvents(true); // 默认全穿透
+      // 默认不穿透：先保证按钮/角色可交互，鼠标移到空白区才穿透。
+      await this.win.setIgnoreCursorEvents(false);
+      this.lastIgnore = false;
+      this.lastInside = true;
+      await this.refreshWinPos();
+      setInterval(() => void this.refreshWinPos(), 250); // 窗口被拖动后同步位置
       await listen<[number, number]>('cursor-pos', (e) => this.onCursor(e.payload[0], e.payload[1]));
-      console.info('[Shell] 桌面穿透已启用');
+      console.info('[Shell] 穿透命中已启用（默认可交互）');
     } catch (error) {
       console.warn('[Shell] 非 Tauri 环境，跳过穿透', error);
     }
   }
 
-  /** 每帧调用：把 VRM 世界包围盒投影为屏幕物理像素矩形。 */
+  private async refreshWinPos(): Promise<void> {
+    if (!this.win?.outerPosition) return;
+    try {
+      const p = await this.win.outerPosition();
+      this.winPos = { x: p.x, y: p.y };
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  /** 每帧调用：把 VRM 世界包围盒投影为【窗口内】物理像素矩形。 */
   updateBox(vrm: VRM, camera: THREE.Camera): void {
     if (!this.win) return;
     const box3 = new THREE.Box3().setFromObject(vrm.scene);
@@ -72,9 +91,9 @@ export class Passthrough {
     this.box = { minX: minX - m, maxX: maxX + m, minY: minY - m, maxY: maxY + m };
   }
 
-  /** 设置额外可交互矩形（拖动条 / 音频条，CSS 像素），命中即不穿透。 */
+  /** 设置额外可交互矩形（拖动条/音频条/模式按钮，窗口内 CSS 像素），命中即不穿透。 */
   setExtraRects(rects: CssRect[]): void {
-    const m = 6 * this.dpr;
+    const m = this.margin * this.dpr;
     this.extras = rects.map((r) => ({
       minX: r.left * this.dpr - m,
       maxX: (r.left + r.width) * this.dpr + m,
@@ -83,20 +102,19 @@ export class Passthrough {
     }));
   }
 
-  private onCursor(x: number, y: number): void {
+  private onCursor(screenX: number, screenY: number): void {
+    // 屏幕绝对坐标 → 窗口内坐标
+    const x = screenX - this.winPos.x;
+    const y = screenY - this.winPos.y;
     const b = this.box;
-    const inChar = x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
-    const inExtra = this.extras.some(
-      (e) => x >= e.minX && x <= e.maxX && y >= e.minY && y <= e.maxY,
-    );
-    const inside = inChar || inExtra;
-    const now = performance.now();
-    // 滞回：状态变化需保持一小段时间，避免边界抖动导致高频 toggle。
-    if (inside === this.lastInside || now - this.lastSwitch < Passthrough.HOLD_MS) {
-      return;
+    let inside = x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    if (!inside) {
+      inside = this.extras.some(
+        (e) => x >= e.minX && x <= e.maxX && y >= e.minY && y <= e.maxY,
+      );
     }
+    if (inside === this.lastInside) return;
     this.lastInside = inside;
-    this.lastSwitch = now;
     const ignore = !inside;
     if (ignore !== this.lastIgnore && this.win) {
       this.lastIgnore = ignore;
