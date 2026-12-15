@@ -103,6 +103,46 @@ modeBtn.addEventListener('click', () => {
   stage.setCompanion(companion);
 });
 
+// 多动作切换：右上角「动作」按钮循环切 VRMA 动作；"待机"回程序化待机。
+const ACTIONS: { name: string; file: string | null }[] = [
+  { name: '测试', file: 'default.vrma' },
+  { name: '挥手', file: 'anim/wave_fast.vrma' },
+  { name: '走路', file: 'anim/walk_left.vrma' },
+  { name: '坐下', file: 'anim/sit.vrma' },
+  { name: '奔跑', file: 'anim/running.vrma' },
+  { name: '转圈', file: 'anim/spinning.vrma' },
+  { name: '思考', file: 'anim/thinking.vrma' },
+  { name: '待机', file: null },
+];
+let actionIdx = 0;
+const actionBtn = document.createElement('div');
+actionBtn.textContent = '动作：测试';
+actionBtn.style.cssText =
+  'position:fixed;right:12px;top:46px;color:#aab;background:rgba(20,22,30,.6);padding:4px 12px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;user-select:none;cursor:pointer';
+document.body.appendChild(actionBtn);
+
+async function applyAction(index: number): Promise<void> {
+  actionIdx = index;
+  const action = ACTIONS[index];
+  actionBtn.textContent = `动作：${action.name}`;
+  if (!vrm || !controller) return;
+  if (!action.file) {
+    controller.stopClip();
+    return;
+  }
+  try {
+    const anim = await loadVRMAnimation(`${VRM_ASSETS_DIR}/${action.file}`);
+    controller.playClip(createVRMAnimationClip(anim, vrm));
+  } catch (error) {
+    console.warn(`[VRM] 动作加载失败：${action.file}`, error);
+    actionBtn.textContent = `动作：${action.name}(不支持)`;
+  }
+}
+
+actionBtn.addEventListener('click', () => {
+  void applyAction((actionIdx + 1) % ACTIONS.length);
+});
+
 async function loadAudio(file: File): Promise<void> {
   try {
     await reactor.loadFile(file);
@@ -162,7 +202,7 @@ async function loadDefaultVRM(): Promise<void> {
   try {
     await mountVrm(url);
     console.info(`[VRM] 已加载默认模型：${url}`);
-    void tryLoadVrma();
+    void applyAction(0);
   } catch (error) {
     console.warn(`[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`, error);
     placeholder.visible = true;
@@ -182,18 +222,7 @@ async function loadCustomVrm(file: File): Promise<void> {
   }
 }
 
-/** 若存在 assets/default.vrma 则播放 VRMA 动作，否则用程序化待机。 */
-async function tryLoadVrma(): Promise<void> {
-  if (!vrm || !controller) return;
-  try {
-    const anim = await loadVRMAnimation(`${VRM_ASSETS_DIR}/default.vrma`);
-    const clip = createVRMAnimationClip(anim, vrm);
-    controller.playClip(clip);
-    console.info('[VRM] 已加载 VRMA 动作');
-  } catch {
-    console.info('[VRM] 无 default.vrma，使用程序化待机动作');
-  }
-}
+
 
 async function main(): Promise<void> {
   if (!('gpu' in navigator)) {
@@ -251,6 +280,7 @@ async function main(): Promise<void> {
       dragHandle.getBoundingClientRect(),
       audioHint.getBoundingClientRect(),
       modeBtn.getBoundingClientRect(),
+      actionBtn.getBoundingClientRect(),
     ]);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲。

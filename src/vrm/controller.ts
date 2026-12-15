@@ -65,6 +65,12 @@ export class VrmController {
     this.mixer.clipAction(clip).play();
   }
 
+  /** 停止 VRMA，回到程序化待机。 */
+  stopClip(): void {
+    this.mixer?.stopAllAction();
+    this.mixer = null;
+  }
+
   update(delta: number): void {
     this.elapsed += delta;
     if (this.mixer) {
