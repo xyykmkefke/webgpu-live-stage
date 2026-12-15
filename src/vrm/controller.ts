@@ -17,6 +17,7 @@ export class VrmController {
   private readonly lookTarget = new THREE.Object3D();
   private readonly headWorld = new THREE.Vector3();
   private mixer: THREE.AnimationMixer | null = null;
+  private currentAction: THREE.AnimationAction | null = null;
   private elapsed = 0;
   private blinkClock = BLINK_DURATION; // >= DURATION 表示当前不在眨眼中
   private nextBlinkGap = 2.5;
@@ -39,6 +40,7 @@ export class VrmController {
   dispose(): void {
     this.mixer?.stopAllAction();
     this.mixer = null;
+    this.currentAction = null;
     this.scene.remove(this.lookTarget);
   }
 
@@ -58,22 +60,30 @@ export class VrmController {
     this.mouthIh = clamp01(value);
   }
 
-  /** 播放 VRMA 动作片段（替代程序化待机）。 */
+  /** 播放 VRMA 动作片段（与上一动作交叉淡入淡出，过渡自然）。 */
   playClip(clip: THREE.AnimationClip): void {
-    this.mixer?.stopAllAction();
-    this.mixer = new THREE.AnimationMixer(this.vrm.scene);
-    this.mixer.clipAction(clip).play();
+    this.mixer ??= new THREE.AnimationMixer(this.vrm.scene);
+    const previous = this.currentAction;
+    const next = this.mixer.clipAction(clip);
+    next.reset();
+    next.setEffectiveWeight(1);
+    next.fadeIn(0.35).play();
+    if (previous && previous !== next) {
+      previous.fadeOut(0.35);
+    }
+    this.currentAction = next;
   }
 
   /** 停止 VRMA，回到程序化待机。 */
   stopClip(): void {
     this.mixer?.stopAllAction();
     this.mixer = null;
+    this.currentAction = null;
   }
 
   update(delta: number): void {
     this.elapsed += delta;
-    if (this.mixer) {
+    if (this.currentAction && this.mixer) {
       this.mixer.update(delta);
     } else {
       this.applyIdle();
