@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { loadVRM } from './vrm/loader';
+import { loadVRM, loadVRMAnimation } from './vrm/loader';
+import { createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
@@ -161,6 +162,7 @@ async function loadDefaultVRM(): Promise<void> {
   try {
     await mountVrm(url);
     console.info(`[VRM] 已加载默认模型：${url}`);
+    void tryLoadVrma();
   } catch (error) {
     console.warn(`[VRM] 未找到默认模型 ${url}，先以占位立方体演示。`, error);
     placeholder.visible = true;
@@ -177,6 +179,19 @@ async function loadCustomVrm(file: File): Promise<void> {
     console.warn(`[VRM] 换装失败：${file.name}`, error);
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+/** 若存在 assets/default.vrma 则播放 VRMA 动作，否则用程序化待机。 */
+async function tryLoadVrma(): Promise<void> {
+  if (!vrm || !controller) return;
+  try {
+    const anim = await loadVRMAnimation(`${VRM_ASSETS_DIR}/default.vrma`);
+    const clip = createVRMAnimationClip(anim, vrm);
+    controller.playClip(clip);
+    console.info('[VRM] 已加载 VRMA 动作');
+  } catch {
+    console.info('[VRM] 无 default.vrma，使用程序化待机动作');
   }
 }
 

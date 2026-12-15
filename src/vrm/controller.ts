@@ -7,14 +7,16 @@ const HEAD_YAW_LIMIT = 0.5; // 头部左右转上限（弧度，≈28°）
 const HEAD_PITCH_LIMIT = 0.3; // 头部俯仰上限（弧度，≈17°）
 
 /**
- * VRM 运行时控制器：驱动眨眼、呼吸、视线（眼睛 + 头部）、口型，并统一调用 `vrm.update`
- * （含 SpringBone 物理）。`main.ts` 每帧调用 `update(delta)` 即可。
+ * VRM 运行时控制器：驱动待机动作、表情、眨眼、呼吸、视线、口型，并统一调用 `vrm.update`。
+ * - 默认：程序化待机动作（身体微摆 / 重心微移 / 手臂微晃）+ 微表情。
+ * - 若提供了 VRMA 动作（`playClip`），则用 AnimationMixer 播放替代程序化待机。
  */
 export class VrmController {
   private readonly vrm: VRM;
   private readonly scene: THREE.Scene;
   private readonly lookTarget = new THREE.Object3D();
   private readonly headWorld = new THREE.Vector3();
+  private mixer: THREE.AnimationMixer | null = null;
   private elapsed = 0;
   private blinkClock = BLINK_DURATION; // >= DURATION 表示当前不在眨眼中
   private nextBlinkGap = 2.5;
@@ -28,21 +30,21 @@ export class VrmController {
     this.lookTarget.position.set(0, 1.2, 2.5);
     this.lookTarget.updateMatrixWorld();
     if (vrm.lookAt) {
-      // 眼睛跟随：设置目标并启用自动更新（VRM.update 内会驱动 lookAt.update）。
       vrm.lookAt.target = this.lookTarget;
       vrm.lookAt.autoUpdate = true;
     }
   }
 
-  /** 释放（换装时移除视线目标节点）。 */
+  /** 释放（换装时移除视线目标、停止动画）。 */
   dispose(): void {
+    this.mixer?.stopAllAction();
+    this.mixer = null;
     this.scene.remove(this.lookTarget);
   }
 
   /** 外部（鼠标/相机/其他角色）驱动视线目标的世界坐标。 */
   setLookTarget(x: number, y: number, z: number): void {
     this.lookTarget.position.set(x, y, z);
-    // 关键：立即刷新世界矩阵，否则 lookAt.update 读到的 target 世界坐标是过期值。
     this.lookTarget.updateMatrixWorld();
   }
 
@@ -56,30 +58,58 @@ export class VrmController {
     this.mouthIh = clamp01(value);
   }
 
-  update(delta: number): void {
-    this.elapsed += delta;
-    this.applyBreath();
-    this.applyBlink(delta);
-    this.applyMouth();
-    this.applyHeadFollow();
-    this.vrm.update(delta); // 驱动 expression / lookAt(眼) / springBone 物理
+  /** 播放 VRMA 动作片段（替代程序化待机）。 */
+  playClip(clip: THREE.AnimationClip): void {
+    this.mixer?.stopAllAction();
+    this.mixer = new THREE.AnimationMixer(this.vrm.scene);
+    this.mixer.clipAction(clip).play();
   }
 
-  /** 呼吸：胸/脊骨骼沿 X 轴做极轻微起伏。 */
-  private applyBreath(): void {
-    const chest =
-      this.vrm.humanoid?.getNormalizedBoneNode('chest') ??
-      this.vrm.humanoid?.getNormalizedBoneNode('spine');
-    if (chest) {
-      chest.rotation.x = Math.sin(this.elapsed * 1.6) * 0.02;
+  update(delta: number): void {
+    this.elapsed += delta;
+    if (this.mixer) {
+      this.mixer.update(delta);
+    } else {
+      this.applyIdle();
     }
+    this.applyBlink(delta);
+    this.applyMouth();
+    this.applyMicroExpression();
+    this.applyHeadFollow();
+    this.vrm.update(delta);
+  }
+
+  /** 程序化待机：呼吸 + 身体微摆 + 重心微移 + 手臂轻晃。 */
+  private applyIdle(): void {
+    const h = this.vrm.humanoid;
+    if (!h) return;
+    const t = this.elapsed;
+
+    const chest = h.getNormalizedBoneNode('chest') ?? h.getNormalizedBoneNode('spine');
+    if (chest) chest.rotation.x = Math.sin(t * 1.6) * 0.02; // 呼吸
+
+    const spine = h.getNormalizedBoneNode('spine');
+    if (spine) {
+      spine.rotation.z = Math.sin(t * 0.8) * 0.025; // 左右轻摆
+      spine.rotation.y = Math.sin(t * 0.6) * 0.03;
+    }
+
+    const hips = h.getNormalizedBoneNode('hips');
+    if (hips) {
+      hips.rotation.y = Math.sin(t * 0.5) * 0.04; // 重心微转
+      hips.position.x = Math.sin(t * 0.5) * 0.008;
+    }
+
+    const lArm = h.getNormalizedBoneNode('leftUpperArm');
+    const rArm = h.getNormalizedBoneNode('rightUpperArm');
+    if (lArm) lArm.rotation.z = Math.sin(t * 0.9) * 0.03; // 手臂轻晃
+    if (rArm) rArm.rotation.z = -Math.sin(t * 0.9) * 0.03;
   }
 
   /** 眨眼：随机间隔触发一次 0→1→0 的闭眼曲线。 */
   private applyBlink(delta: number): void {
     const em = this.vrm.expressionManager;
     if (!em) return;
-
     let blink = 0;
     if (this.blinkClock < BLINK_DURATION) {
       this.blinkClock += delta;
@@ -95,7 +125,7 @@ export class VrmController {
     em.setValue('blink', blink);
   }
 
-  /** 口型：把当前张嘴幅度写进表达式 aa。 */
+  /** 口型：aa 主 + ih 辅。 */
   private applyMouth(): void {
     const em = this.vrm.expressionManager;
     if (em) {
@@ -104,9 +134,18 @@ export class VrmController {
     }
   }
 
+  /** 微表情：常驻温和 relaxed + 缓慢 happy 波动，让面部有生气。 */
+  private applyMicroExpression(): void {
+    const em = this.vrm.expressionManager;
+    if (!em) return;
+    const happy = (Math.sin(this.elapsed * 0.35) * 0.5 + 0.5) * 0.3;
+    em.setValue('relaxed', 0.25);
+    em.setValue('happy', happy);
+  }
+
   /**
-   * 头部跟随：在骨型 lookAt（仅转眼球，幅度 ~10°）之外，让头也朝目标轻转，
-   * 使"跟随鼠标"肉眼可见（类似 VTuber 应用）。作用于 normalized 骨骼，vrm.update 会同步到 raw。
+   * 头部跟随：让头朝视线目标轻转，使"跟随鼠标"肉眼可见。
+   * 作用于 normalized 骨骼，vrm.update 会同步到 raw。
    */
   private applyHeadFollow(): void {
     const head = this.vrm.humanoid?.getNormalizedBoneNode('head');
