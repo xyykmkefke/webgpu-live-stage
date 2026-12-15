@@ -8,17 +8,26 @@ interface ScreenBox {
   maxY: number;
 }
 
+interface CssRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 /**
- * 桌面穿透：监听后端 `cursor-pos`（物理像素），判断光标是否落在角色屏幕包围盒内：
- * 盒内 → 可交互（不穿透）；盒外 → 穿透到桌面（setIgnoreCursorEvents(true)）。
+ * 桌面穿透：监听后端 `cursor-pos`（物理像素），判断光标是否落在
+ * 【角色屏幕包围盒】或【额外可交互矩形(拖动条/音频条)】内：
+ * 命中 → 不穿透（可交互/可接收拖放/可拖动窗口）；否则 → 穿透到桌面。
  * 仅在 Tauri 桌面环境生效；纯浏览器 dev 下静默跳过。
  */
 export class Passthrough {
   private win: { setIgnoreCursorEvents: (ignore: boolean) => Promise<void> } | null = null;
   private lastIgnore = true;
   private box: ScreenBox = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  private extras: ScreenBox[] = [];
   private readonly dpr = window.devicePixelRatio || 1;
-  private readonly margin = 10; // 包围盒外扩（逻辑像素，做滞回缓冲）
+  private readonly margin = 10; // 角色包围盒外扩（逻辑像素，滞回缓冲）
   private static readonly HOLD_MS = 120;
   private lastInside = false;
   private lastSwitch = 0;
@@ -63,9 +72,24 @@ export class Passthrough {
     this.box = { minX: minX - m, maxX: maxX + m, minY: minY - m, maxY: maxY + m };
   }
 
+  /** 设置额外可交互矩形（拖动条 / 音频条，CSS 像素），命中即不穿透。 */
+  setExtraRects(rects: CssRect[]): void {
+    const m = 6 * this.dpr;
+    this.extras = rects.map((r) => ({
+      minX: r.left * this.dpr - m,
+      maxX: (r.left + r.width) * this.dpr + m,
+      minY: r.top * this.dpr - m,
+      maxY: (r.top + r.height) * this.dpr + m,
+    }));
+  }
+
   private onCursor(x: number, y: number): void {
     const b = this.box;
-    const inside = x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    const inChar = x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    const inExtra = this.extras.some(
+      (e) => x >= e.minX && x <= e.maxX && y >= e.minY && y <= e.maxY,
+    );
+    const inside = inChar || inExtra;
     const now = performance.now();
     // 滞回：状态变化需保持一小段时间，避免边界抖动导致高频 toggle。
     if (inside === this.lastInside || now - this.lastSwitch < Passthrough.HOLD_MS) {

@@ -81,6 +81,14 @@ fileInput.accept = 'audio/*';
 fileInput.style.display = 'none';
 document.body.appendChild(fileInput);
 
+// 顶部拖动条：无边框窗口靠它移动（data-tauri-drag-region），并设为可交互不穿透。
+const dragHandle = document.createElement('div');
+dragHandle.setAttribute('data-tauri-drag-region', '');
+dragHandle.textContent = '✥ 按住拖动移动窗口';
+dragHandle.style.cssText =
+  'position:fixed;left:50%;top:10px;transform:translateX(-50%);color:#aab;background:rgba(20,22,30,.6);padding:4px 14px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;user-select:none;cursor:move';
+document.body.appendChild(dragHandle);
+
 async function loadAudio(file: File): Promise<void> {
   try {
     await reactor.loadFile(file);
@@ -152,6 +160,20 @@ async function main(): Promise<void> {
 
   await passthrough.init();
 
+  // 穿透模式下窗口不接收鼠标事件 → 改用后端全局光标 cursor-pos 驱动视线目标。
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    await listen<[number, number]>('cursor-pos', (e) => {
+      const dpr = window.devicePixelRatio || 1;
+      const sw = (window.screen.width || window.innerWidth) * dpr;
+      const sh = (window.screen.height || window.innerHeight) * dpr;
+      pointerNdc.x = (e.payload[0] / sw) * 2 - 1;
+      pointerNdc.y = -((e.payload[1] / sh) * 2 - 1);
+    });
+  } catch {
+    /* 非 Tauri 环境忽略 */
+  }
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -172,6 +194,11 @@ async function main(): Promise<void> {
     const bands = reactor.getBands();
     const now = performance.now();
     stage.update(bands, delta);
+    // 顶部拖动条 + 底部音频条作为可交互不穿透区（可拖动窗口 / 点击或拖放音频）。
+    passthrough.setExtraRects([
+      dragHandle.getBoundingClientRect(),
+      audioHint.getBoundingClientRect(),
+    ]);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲与相机节拍微震。
     keyLight.intensity = BASE_KEY_INTENSITY + bands.low * 3.2;
