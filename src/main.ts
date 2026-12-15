@@ -3,6 +3,7 @@ import { loadVRM } from './vrm/loader';
 import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
+import { Stage } from './stage/stage';
 
 const VRM_ASSETS_DIR = import.meta.env.VITE_VRM_ASSETS_DIR ?? './assets';
 const DEFAULT_VRM_FILE = 'default.vrm';
@@ -37,6 +38,9 @@ scene.add(new THREE.AmbientLight(0xffffff, 1.5));
 const keyLight = new THREE.DirectionalLight(0xffffff, BASE_KEY_INTENSITY);
 keyLight.position.set(2, 4, 3);
 scene.add(keyLight);
+
+// 舞台场景（地面 / 霓虹环 / 星光粒子），由音频能量驱动。
+const stage = new Stage(scene);
 
 // VRM 加载失败时的占位几何（呼吸色调立方体），默认隐藏。
 const placeholder = new THREE.Mesh(
@@ -160,6 +164,7 @@ async function main(): Promise<void> {
     const delta = clock.getDelta();
     const bands = reactor.getBands();
     const now = performance.now();
+    stage.update(bands, delta);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲与相机节拍微震。
     keyLight.intensity = BASE_KEY_INTENSITY + bands.low * 3.2;
