@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import type { VRM } from '@pixiv/three-vrm';
+import { clamp01 } from '../audio/vibe';
 
 const BLINK_DURATION = 0.16; // 一次眨眼时长（秒）
 const HEAD_YAW_LIMIT = 0.5; // 头部左右转上限（弧度，≈28°）
 const HEAD_PITCH_LIMIT = 0.3; // 头部俯仰上限（弧度，≈17°）
 
 /**
- * VRM 运行时控制器：驱动眨眼、呼吸、视线（眼睛 + 头部），并统一调用 `vrm.update`
+ * VRM 运行时控制器：驱动眨眼、呼吸、视线（眼睛 + 头部）、口型，并统一调用 `vrm.update`
  * （含 SpringBone 物理）。`main.ts` 每帧调用 `update(delta)` 即可。
  */
 export class VrmController {
@@ -16,6 +17,7 @@ export class VrmController {
   private elapsed = 0;
   private blinkClock = BLINK_DURATION; // >= DURATION 表示当前不在眨眼中
   private nextBlinkGap = 2.5;
+  private mouthOpen = 0;
 
   constructor(vrm: VRM, scene: THREE.Scene) {
     this.vrm = vrm;
@@ -36,10 +38,16 @@ export class VrmController {
     this.lookTarget.updateMatrixWorld();
   }
 
+  /** 口型：0..1 的张嘴幅度（驱动元音 aa）。 */
+  setMouthOpen(value: number): void {
+    this.mouthOpen = clamp01(value);
+  }
+
   update(delta: number): void {
     this.elapsed += delta;
     this.applyBreath();
     this.applyBlink(delta);
+    this.applyMouth();
     this.applyHeadFollow();
     this.vrm.update(delta); // 驱动 expression / lookAt(眼) / springBone 物理
   }
@@ -72,6 +80,14 @@ export class VrmController {
       }
     }
     em.setValue('blink', blink);
+  }
+
+  /** 口型：把当前张嘴幅度写进表达式 aa。 */
+  private applyMouth(): void {
+    const em = this.vrm.expressionManager;
+    if (em) {
+      em.setValue('aa', this.mouthOpen);
+    }
   }
 
   /**

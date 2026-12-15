@@ -1,10 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { loadVRM } from './vrm/loader';
 import { VrmController } from './vrm/controller';
+import { AudioReactor } from './audio/analyser';
+import { mouthOpenFromMid } from './audio/vibe';
 
 const VRM_ASSETS_DIR = import.meta.env.VITE_VRM_ASSETS_DIR ?? './assets';
 const DEFAULT_VRM_FILE = 'default.vrm';
 const LOOK_DISTANCE = 2.5; // 视线目标沿鼠标射线的前方距离
+const BASE_KEY_INTENSITY = 2.2;
+const BASE_CAMERA_Z = 2.6;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
 if (!canvas) {
@@ -25,12 +29,12 @@ const camera = new THREE.PerspectiveCamera(
   100,
 );
 // VRM 约 1.5m 高；相机取半身/全身构图，从 +Z 看向原点。
-camera.position.set(0, 1.25, 2.6);
+camera.position.set(0, 1.25, BASE_CAMERA_Z);
 camera.lookAt(0, 1.0, 0);
 
 // MToon 卡通着色依赖光照环境：环境光保证阴影侧不过暗，方向光塑造主光。
 scene.add(new THREE.AmbientLight(0xffffff, 1.5));
-const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+const keyLight = new THREE.DirectionalLight(0xffffff, BASE_KEY_INTENSITY);
 keyLight.position.set(2, 4, 3);
 scene.add(keyLight);
 
@@ -53,6 +57,41 @@ const lookWorld = new THREE.Vector3();
 window.addEventListener('pointermove', (event) => {
   pointerNdc.x = (event.clientX / window.innerWidth) * 2 - 1;
   pointerNdc.y = -(event.clientY / window.innerHeight) * 2 + 1;
+});
+
+// —— 音频律动：拖入 / 选择本地音频文件 ——
+const reactor = new AudioReactor();
+const audioHint = document.createElement('div');
+audioHint.textContent = '♪ 拖入音频文件，或点击选择（驱动口型与灯光）';
+audioHint.style.cssText =
+  'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);color:#aab;background:rgba(20,22,30,.72);padding:7px 16px;border-radius:999px;font:13px system-ui,sans-serif;cursor:pointer;z-index:9;user-select:none';
+document.body.appendChild(audioHint);
+const fileInput = document.createElement('input');
+fileInput.type = 'file';
+fileInput.accept = 'audio/*';
+fileInput.style.display = 'none';
+document.body.appendChild(fileInput);
+
+async function loadAudio(file: File): Promise<void> {
+  try {
+    await reactor.loadFile(file);
+    audioHint.textContent = `♪ ${file.name}（播放中）`;
+  } catch (error) {
+    audioHint.textContent = '音频加载失败，请换一个文件';
+    console.error('[Audio] 加载失败', error);
+  }
+}
+
+audioHint.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files?.[0];
+  if (f) void loadAudio(f);
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) void loadAudio(f);
 });
 
 function showFallback(message: string): void {
@@ -119,6 +158,13 @@ async function main(): Promise<void> {
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const delta = clock.getDelta();
+    const bands = reactor.getBands();
+    const now = performance.now();
+
+    // 舞台律动：低频（鼓点）驱动灯光脉冲与相机节拍微震。
+    keyLight.intensity = BASE_KEY_INTENSITY + bands.low * 3.2;
+    camera.position.z = BASE_CAMERA_Z + Math.sin(now * 0.02) * bands.low * 0.03;
+
     if (controller) {
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointerNdc, camera);
@@ -126,6 +172,7 @@ async function main(): Promise<void> {
         .copy(raycaster.ray.origin)
         .addScaledVector(raycaster.ray.direction, LOOK_DISTANCE);
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
+      controller.setMouthOpen(mouthOpenFromMid(bands.mid));
       controller.update(delta);
     } else {
       placeholder.rotation.y += delta * 0.8;
