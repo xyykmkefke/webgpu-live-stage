@@ -5,6 +5,7 @@ import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
 import { Tts } from './audio/tts';
+import { chat, loadLlmConfig, saveLlmConfig, type ChatMsg } from './ai/llm';
 import { Stage } from './stage/stage';
 import { Passthrough } from './shell/passthrough';
 
@@ -91,14 +92,88 @@ chatInput.placeholder = '输入让角色说的话，回车朗读';
 chatInput.style.cssText =
   'position:fixed;left:12px;top:10px;width:220px;color:#cde;background:rgba(20,22,30,.72);border:1px solid #345;border-radius:999px;padding:5px 12px;font:12px system-ui,sans-serif;z-index:9;outline:none';
 document.body.appendChild(chatInput);
+// 对话：回车 → LLM 回复（未配置 LLM 则直接朗读原文）。
+const CHAT_HISTORY: ChatMsg[] = [
+  { role: 'system', content: '你是桌面上的二次元角色，用简短、自然的中文口语回答。' },
+];
+const replyBubble = document.createElement('div');
+replyBubble.style.cssText =
+  'position:fixed;left:12px;top:44px;max-width:320px;color:#cde;background:rgba(20,22,30,.72);padding:6px 12px;border-radius:12px;font:12px system-ui,sans-serif;z-index:9;display:none;white-space:pre-wrap';
+document.body.appendChild(replyBubble);
+
+function showReply(text: string): void {
+  replyBubble.textContent = text;
+  replyBubble.style.display = text ? 'block' : 'none';
+}
+
+async function sendChat(text: string): Promise<void> {
+  const cfg = loadLlmConfig();
+  if (!cfg) {
+    showReply(text);
+    tts.speak(text); // 未配置 LLM：直接朗读
+    return;
+  }
+  CHAT_HISTORY.push({ role: 'user', content: text });
+  showReply('…思考中');
+  try {
+    const reply = await chat(CHAT_HISTORY, cfg);
+    CHAT_HISTORY.push({ role: 'assistant', content: reply });
+    showReply(reply);
+    tts.speak(reply);
+  } catch (error) {
+    showReply('（对话服务连接失败，请检查 ⚙ LLM 设置）');
+    console.warn('[LLM] 请求失败', error);
+  }
+}
+
 chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const text = chatInput.value.trim();
     if (text) {
-      tts.speak(text);
       chatInput.value = '';
+      void sendChat(text);
     }
   }
+});
+
+// ⚙ LLM 设置（OpenAI 兼容：baseUrl / apiKey / model，存 localStorage）。
+const settingsBtn = document.createElement('div');
+settingsBtn.textContent = '⚙ LLM';
+settingsBtn.style.cssText =
+  'position:fixed;left:248px;top:10px;color:#aab;background:rgba(20,22,30,.6);padding:5px 10px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;cursor:pointer;user-select:none';
+document.body.appendChild(settingsBtn);
+const settingsPanel = document.createElement('div');
+settingsPanel.style.cssText =
+  'position:fixed;left:12px;top:44px;width:290px;color:#cde;background:rgba(20,22,30,.94);border:1px solid #345;border-radius:12px;padding:10px;font:12px system-ui,sans-serif;z-index:11;display:none;flex-direction:column;gap:6px';
+const cfg0 = loadLlmConfig();
+const mkInput = (ph: string, val: string): HTMLInputElement => {
+  const el = document.createElement('input');
+  el.placeholder = ph;
+  el.value = val;
+  el.style.cssText =
+    'background:rgba(10,12,18,.9);border:1px solid #345;border-radius:8px;padding:4px 8px;color:#cde;font:12px system-ui';
+  return el;
+};
+const baseUrlIn = mkInput('baseUrl 如 https://api.deepseek.com/v1', cfg0?.baseUrl ?? '');
+const apiKeyIn = mkInput('apiKey', cfg0?.apiKey ?? '');
+const modelIn = mkInput('model 如 deepseek-chat', cfg0?.model ?? '');
+const saveBtn = document.createElement('div');
+saveBtn.textContent = '保存';
+saveBtn.style.cssText =
+  'text-align:center;background:#25608f;border-radius:8px;padding:4px;cursor:pointer;color:#fff';
+settingsPanel.append(baseUrlIn, apiKeyIn, modelIn, saveBtn);
+document.body.appendChild(settingsPanel);
+settingsBtn.addEventListener('click', () => {
+  settingsPanel.style.display = settingsPanel.style.display === 'flex' ? 'none' : 'flex';
+});
+saveBtn.addEventListener('click', () => {
+  saveLlmConfig({
+    baseUrl: baseUrlIn.value.trim(),
+    apiKey: apiKeyIn.value.trim(),
+    model: modelIn.value.trim(),
+  });
+  settingsPanel.style.display = 'none';
+  showReply('已保存 LLM 配置');
 });
 
 // 顶部拖动条：无边框窗口靠它移动（data-tauri-drag-region），并设为可交互不穿透。
@@ -301,6 +376,8 @@ async function main(): Promise<void> {
       modeBtn.getBoundingClientRect(),
       actionBtn.getBoundingClientRect(),
       chatInput.getBoundingClientRect(),
+      settingsBtn.getBoundingClientRect(),
+      settingsPanel.getBoundingClientRect(),
     ]);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲。
