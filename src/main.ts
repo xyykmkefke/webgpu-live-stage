@@ -287,6 +287,18 @@ actionBtn.addEventListener('click', () => {
   void applyAction((actionIdx + 1) % ACTIONS.length);
 });
 
+// ✕ 退出：无边框窗口没有系统关闭按钮，这里提供真退出（Rust quit_app）。
+const closeBtn = document.createElement('div');
+closeBtn.textContent = '✕ 退出';
+closeBtn.style.cssText =
+  'position:fixed;right:12px;top:82px;color:#e99;background:rgba(40,20,24,.72);padding:4px 12px;border-radius:999px;font:12px system-ui,sans-serif;z-index:9;cursor:pointer;user-select:none';
+document.body.appendChild(closeBtn);
+closeBtn.addEventListener('click', () => {
+  import('@tauri-apps/api/core')
+    .then(({ invoke }) => invoke('quit_app'))
+    .catch(() => window.close());
+});
+
 async function loadAudio(file: File): Promise<void> {
   try {
     await reactor.loadFile(file);
@@ -437,6 +449,7 @@ async function main(): Promise<void> {
       settingsBtn.getBoundingClientRect(),
       micBtn.getBoundingClientRect(),
       settingsPanel.getBoundingClientRect(),
+      closeBtn.getBoundingClientRect(),
     ]);
 
     // 舞台律动：低频（鼓点）驱动灯光脉冲。

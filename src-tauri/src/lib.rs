@@ -8,9 +8,15 @@ mod pointer;
 #[cfg(windows)]
 mod window_events;
 
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![quit_app])
         .setup(|app| {
             // 全局光标轮询 + 活动窗口事件（Windows）。
             #[cfg(windows)]
