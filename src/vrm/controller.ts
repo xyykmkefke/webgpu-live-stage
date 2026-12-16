@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { VRM } from '@pixiv/three-vrm';
-import { clamp01 } from '../audio/vibe';
+import { clamp01, type VowelWeights } from '../audio/vibe';
 
 const BLINK_DURATION = 0.16; // 一次眨眼时长（秒）
 const HEAD_YAW_LIMIT = 0.5; // 头部左右转上限（弧度，≈28°）
@@ -21,8 +21,7 @@ export class VrmController {
   private elapsed = 0;
   private blinkClock = BLINK_DURATION; // >= DURATION 表示当前不在眨眼中
   private nextBlinkGap = 2.5;
-  private mouthOpen = 0;
-  private mouthIh = 0;
+  private mouth: VowelWeights = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
 
   constructor(vrm: VRM, scene: THREE.Scene) {
     this.vrm = vrm;
@@ -52,12 +51,23 @@ export class VrmController {
 
   /** 口型：0..1 的张嘴幅度（驱动元音 aa）。 */
   setMouthOpen(value: number): void {
-    this.mouthOpen = clamp01(value);
+    this.mouth.aa = clamp01(value);
   }
 
   /** 辅口型：高频驱动的 ih（齿音/闭口音）幅度。 */
   setMouthIh(value: number): void {
-    this.mouthIh = clamp01(value);
+    this.mouth.ih = clamp01(value);
+  }
+
+  /** 直接设置五元音权重（音频驱动 / 说话口型），逐项限幅到 0..1。 */
+  setMouthVowels(weights: VowelWeights): void {
+    this.mouth = {
+      aa: clamp01(weights.aa),
+      ih: clamp01(weights.ih),
+      ou: clamp01(weights.ou),
+      ee: clamp01(weights.ee),
+      oh: clamp01(weights.oh),
+    };
   }
 
   /** 播放 VRMA 动作片段（与上一动作交叉淡入淡出，过渡自然）。 */
@@ -141,13 +151,15 @@ export class VrmController {
     em.setValue('blink', blink);
   }
 
-  /** 口型：aa 主 + ih 辅。 */
+  /** 口型：写入五元音权重（aa/ih/ou/ee/oh）。 */
   private applyMouth(): void {
     const em = this.vrm.expressionManager;
-    if (em) {
-      em.setValue('aa', this.mouthOpen);
-      em.setValue('ih', this.mouthIh);
-    }
+    if (!em) return;
+    em.setValue('aa', this.mouth.aa);
+    em.setValue('ih', this.mouth.ih);
+    em.setValue('ou', this.mouth.ou);
+    em.setValue('ee', this.mouth.ee);
+    em.setValue('oh', this.mouth.oh);
   }
 
   /** 微表情：常驻温和 relaxed + 缓慢 happy 波动，让面部有生气。 */

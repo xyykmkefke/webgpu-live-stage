@@ -37,4 +37,11 @@ describe('screenToNdc 屏幕坐标→窗口内 NDC', () => {
     expect(Number.isFinite(p.x)).toBe(true);
     expect(Number.isFinite(p.y)).toBe(true);
   });
+
+  it('副屏负坐标窗口同样按窗口内换算', () => {
+    // 窗口位于副屏 (-800, 0)，光标落在窗口中心
+    const p = screenToNdc(-800 + w / 2, 0 + h / 2, -800, 0, w, h);
+    expect(p.x).toBeCloseTo(0, 6);
+    expect(p.y).toBeCloseTo(0, 6);
+  });
 });

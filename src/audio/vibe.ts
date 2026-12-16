@@ -65,3 +65,38 @@ export function splitBands(
 export function mouthOpenFromMid(mid: number): number {
   return clamp01(mid * 1.4);
 }
+export interface VowelWeights {
+  aa: number;
+  ih: number;
+  ou: number;
+  ee: number;
+  oh: number;
+}
+
+/**
+ * 由低/中/高频能量启发式估算五个元音口型权重（0..1），用于比单一 aa 更自然的口型。
+ * 频谱重心偏低 → 圆唇（ou/oh）；偏高 → 齿音（ih）；中频主导 → 开口 aa。
+ * 各权重之和 = 总张嘴量（按总能量放大并 clamp01 限幅），保证音量越大开口越大。
+ */
+export function vowelWeightsFromBands(bands: AudioBands, openScale = 1.4): VowelWeights {
+  const { low, mid, high } = bands;
+  const total = low + mid + high;
+  if (total <= 1e-4) {
+    return { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+  }
+  const rawAa = mid;
+  const rawIh = high;
+  const rawOu = low;
+  const rawEe = mid * 0.6 + high * 0.4;
+  const rawOh = low * 0.6 + mid * 0.4;
+  const sum = rawAa + rawIh + rawOu + rawEe + rawOh || 1;
+  const openness = clamp01(total * openScale);
+  const k = openness / sum;
+  return {
+    aa: clamp01(rawAa * k),
+    ih: clamp01(rawIh * k),
+    ou: clamp01(rawOu * k),
+    ee: clamp01(rawEe * k),
+    oh: clamp01(rawOh * k),
+  };
+}

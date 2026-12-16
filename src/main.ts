@@ -3,7 +3,7 @@ import { loadVRM, loadVRMAnimation } from './vrm/loader';
 import { createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { VrmController } from './vrm/controller';
 import { AudioReactor } from './audio/analyser';
-import { mouthOpenFromMid } from './audio/vibe';
+import { vowelWeightsFromBands } from './audio/vibe';
 import { Tts } from './audio/tts';
 import { Stt } from './audio/stt';
 import { chat, loadLlmConfig, loadPersistedConfig, saveLlmConfig, type ChatMsg } from './ai/llm';
@@ -483,10 +483,15 @@ async function main(): Promise<void> {
   let camLookY = 1.0;
 
   const clock = new THREE.Clock();
+  let lastRenderTs = 0;
   renderer.setAnimationLoop(() => {
+    // 伴侣模式低功耗限帧：目标 ~30fps；舞台模式不限速。
+    const frameNow = performance.now();
+    if (companion && frameNow - lastRenderTs < 1000 / 30 - 0.5) return;
+    lastRenderTs = frameNow;
     const delta = clock.getDelta();
     const bands = reactor.getBands();
-    const now = performance.now();
+    const now = frameNow;
     stage.update(bands, delta);
     // 顶部拖动条 + 底部音频条 + 模式按钮作为可交互不穿透区。
     passthrough.setExtraRects([
@@ -522,13 +527,17 @@ async function main(): Promise<void> {
         .addScaledVector(raycaster.ray.direction, LOOK_DISTANCE);
       controller.setLookTarget(lookWorld.x, lookWorld.y, lookWorld.z);
       if (tts.speaking) {
-        // 说话口型：用正弦近似张合（Web Speech 无音量信息）。
-        const talk = 0.5 + Math.sin(now * 0.018) * 0.4;
-        controller.setMouthOpen(talk);
-        controller.setMouthIh(0);
+        // 说话口型：五元音随时间轻微轮动，模拟自然说话（Web Speech 无音量信息）。
+        const wave = (f: number, ph: number) => Math.max(0, Math.sin(now * f + ph));
+        controller.setMouthVowels({
+          aa: 0.5 + Math.sin(now * 0.018) * 0.35,
+          ih: wave(0.021, 1) * 0.35,
+          ou: wave(0.015, 2) * 0.35,
+          ee: wave(0.019, 3) * 0.3,
+          oh: wave(0.017, 4) * 0.35,
+        });
       } else {
-        controller.setMouthOpen(mouthOpenFromMid(bands.mid));
-        controller.setMouthIh(bands.high * 0.6);
+        controller.setMouthVowels(vowelWeightsFromBands(bands));
       }
       controller.update(delta);
       if (vrm) passthrough.updateBox(vrm, camera);

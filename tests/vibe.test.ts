@@ -3,6 +3,7 @@ import {
   bandEnergy,
   splitBands,
   mouthOpenFromMid,
+  vowelWeightsFromBands,
   clamp01,
 } from '../src/audio/vibe';
 
@@ -49,5 +50,45 @@ describe('audio vibe 纯函数', () => {
     expect(mouthOpenFromMid(0)).toBe(0);
     expect(mouthOpenFromMid(2)).toBe(1);
     expect(mouthOpenFromMid(0.5)).toBeCloseTo(0.7, 5);
+  });
+});
+describe('vowelWeightsFromBands 五元音口型', () => {
+  it('静音全 0', () => {
+    expect(vowelWeightsFromBands({ low: 0, mid: 0, high: 0 })).toEqual({
+      aa: 0,
+      ih: 0,
+      ou: 0,
+      ee: 0,
+      oh: 0,
+    });
+  });
+
+  it('各权重在 0..1 且总和 ≤ 1', () => {
+    const w = vowelWeightsFromBands({ low: 0.5, mid: 0.5, high: 0.5 });
+    for (const v of [w.aa, w.ih, w.ou, w.ee, w.oh]) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+    expect(w.aa + w.ih + w.ou + w.ee + w.oh).toBeLessThanOrEqual(1 + 1e-9);
+  });
+
+  it('低频主导 → 圆唇 ou/oh 大于齿音 ih', () => {
+    const w = vowelWeightsFromBands({ low: 0.9, mid: 0.1, high: 0 });
+    expect(w.ou).toBeGreaterThan(w.ih);
+    expect(w.oh).toBeGreaterThan(w.ih);
+  });
+
+  it('高频主导 → ih 明显大于 aa/ou', () => {
+    const w = vowelWeightsFromBands({ low: 0, mid: 0, high: 0.9 });
+    expect(w.ih).toBeGreaterThan(w.aa);
+    expect(w.ih).toBeGreaterThan(w.ou);
+  });
+
+  it('总能量越大开口越大（限幅前单调）', () => {
+    const quiet = vowelWeightsFromBands({ low: 0.05, mid: 0.05, high: 0.05 });
+    const loud = vowelWeightsFromBands({ low: 0.3, mid: 0.3, high: 0.3 });
+    const sum = (w: { aa: number; ih: number; ou: number; ee: number; oh: number }) =>
+      w.aa + w.ih + w.ou + w.ee + w.oh;
+    expect(sum(loud)).toBeGreaterThan(sum(quiet));
   });
 });

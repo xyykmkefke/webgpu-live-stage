@@ -86,7 +86,7 @@ export function saveLlmConfig(cfg: LlmConfig): void {
  * 校验 baseUrl 合法且安全：必须为 http(s)；非 localhost 时强制 https，
  * 防止 apiKey 经明文 HTTP 被发往任意主机。
  */
-function assertSafeBaseUrl(baseUrl: string): string {
+export function assertSafeBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   let url: URL;
   try {
@@ -129,9 +129,9 @@ export async function chat(messages: ChatMsg[], cfg: LlmConfig): Promise<string>
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error(`LLM 请求超时（>${REQUEST_TIMEOUT_MS / 1000}s）`);
+      throw new Error(`LLM 请求超时（>${REQUEST_TIMEOUT_MS / 1000}s）`, { cause: error });
     }
-    throw new Error('网络错误：无法连接到 LLM 服务');
+    throw new Error('网络错误：无法连接到 LLM 服务', { cause: error });
   } finally {
     clearTimeout(timer);
   }

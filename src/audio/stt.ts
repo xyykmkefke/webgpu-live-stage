@@ -2,7 +2,7 @@ type AnyRec = {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   onresult: ((e: any) => void) | null;
   onend: (() => void) | null;
   onerror: (() => void) | null;
@@ -37,7 +37,7 @@ export class Stt {
     rec.lang = 'zh-CN';
     rec.interimResults = false;
     rec.maxAlternatives = 1;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     rec.onresult = (e: any) => {
       const text = e?.results?.[0]?.[0]?.transcript ?? '';
       if (text) onText(text);
