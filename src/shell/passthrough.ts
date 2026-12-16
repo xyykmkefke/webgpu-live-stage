@@ -16,6 +16,11 @@ interface CssRect {
   height: number;
 }
 
+export interface PassthroughOptions {
+  /** 光标换算为窗口内 NDC 后的回调（供视线驱动，复用同一份 cursor-pos 事件）。 */
+  onCursorNdc?: (x: number, y: number) => void;
+}
+
 /**
  * 桌面穿透命中：后端 `cursor-pos` 是【屏幕绝对物理像素】，而角色盒/交互条是
  * 【窗口内物理像素】——必须减去窗口位置(winPos)换算到窗口内再比较，否则窗口不在屏幕(0,0)
@@ -34,8 +39,18 @@ export class Passthrough {
   private box: ScreenBox = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private extras: ScreenBox[] = [];
   private winPos = { x: 0, y: 0 };
-  private readonly dpr = window.devicePixelRatio || 1;
   private readonly margin = 14; // 热区外扩（逻辑像素）
+  private posTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly opts: PassthroughOptions;
+
+  constructor(opts: PassthroughOptions = {}) {
+    this.opts = opts;
+  }
+
+  /** 动态读取 DPR：跨屏 / 系统缩放变化时命中不偏移（而非构造时固定）。 */
+  private get dpr(): number {
+    return window.devicePixelRatio || 1;
+  }
 
   async init(): Promise<void> {
     try {
@@ -47,11 +62,26 @@ export class Passthrough {
       this.lastIgnore = false;
       this.lastInside = true;
       await this.refreshWinPos();
-      setInterval(() => void this.refreshWinPos(), 250); // 窗口被拖动后同步位置
-      await listen<[number, number]>('cursor-pos', (e) => this.onCursor(e.payload[0], e.payload[1]));
+      if (!this.posTimer) {
+        this.posTimer = setInterval(() => void this.refreshWinPos(), 250); // 窗口被拖动后同步位置
+      }
+      await listen<[number, number]>('cursor-pos', (e) => {
+        const [sx, sy] = e.payload;
+        this.onCursor(sx, sy);
+        const ndc = this.cursorToNdc(sx, sy);
+        this.opts.onCursorNdc?.(ndc.x, ndc.y);
+      });
       console.info('[Shell] 穿透命中已启用（默认可交互）');
     } catch (error) {
       console.warn('[Shell] 非 Tauri 环境，跳过穿透', error);
+    }
+  }
+
+  /** 清理定时器等资源（HMR / 多次初始化时避免叠加）。 */
+  dispose(): void {
+    if (this.posTimer) {
+      clearInterval(this.posTimer);
+      this.posTimer = null;
     }
   }
 
@@ -87,12 +117,13 @@ export class Passthrough {
     let maxX = -Infinity;
     let maxY = -Infinity;
     const v = new THREE.Vector3();
+    const dpr = this.dpr;
     for (const x of [min.x, max.x]) {
       for (const y of [min.y, max.y]) {
         for (const z of [min.z, max.z]) {
           v.set(x, y, z).project(camera);
-          const sx = (v.x * 0.5 + 0.5) * window.innerWidth * this.dpr;
-          const sy = (-v.y * 0.5 + 0.5) * window.innerHeight * this.dpr;
+          const sx = (v.x * 0.5 + 0.5) * window.innerWidth * dpr;
+          const sy = (-v.y * 0.5 + 0.5) * window.innerHeight * dpr;
           minX = Math.min(minX, sx);
           maxX = Math.max(maxX, sx);
           minY = Math.min(minY, sy);
@@ -100,18 +131,19 @@ export class Passthrough {
         }
       }
     }
-    const m = this.margin * this.dpr;
+    const m = this.margin * dpr;
     this.box = { minX: minX - m, maxX: maxX + m, minY: minY - m, maxY: maxY + m };
   }
 
   /** 设置额外可交互矩形（拖动条/音频条/模式按钮，窗口内 CSS 像素），命中即不穿透。 */
   setExtraRects(rects: CssRect[]): void {
-    const m = this.margin * this.dpr;
+    const dpr = this.dpr;
+    const m = this.margin * dpr;
     this.extras = rects.map((r) => ({
-      minX: r.left * this.dpr - m,
-      maxX: (r.left + r.width) * this.dpr + m,
-      minY: r.top * this.dpr - m,
-      maxY: (r.top + r.height) * this.dpr + m,
+      minX: r.left * dpr - m,
+      maxX: (r.left + r.width) * dpr + m,
+      minY: r.top * dpr - m,
+      maxY: (r.top + r.height) * dpr + m,
     }));
   }
 

@@ -6,7 +6,8 @@ on:
   pull_request:
 
 jobs:
-  ci:
+  frontend-rust-linux:
+    name: Frontend + Rust check (Linux)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -39,3 +40,29 @@ jobs:
 
       - name: Cargo check
         run: cd src-tauri && cargo check
+
+  rust-windows:
+    name: Rust check (Windows, real Win32 path)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Build frontend
+        run: npm run build
+
+      # 关键：Windows 专属模块 pointer.rs / window_events.rs 由 #[cfg(windows)] 控制，
+      # Linux job 会将其排除，必须在此 job 实编译验证，避免"CI 绿、打包炸"。
+      - name: Cargo check (Windows)
+        run: cargo check --manifest-path src-tauri/Cargo.toml

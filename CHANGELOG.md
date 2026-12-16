@@ -4,6 +4,7 @@
 
 ### Added
 
+- **AI 交互能力**：LLM 对话（OpenAI 兼容 `/chat/completions`，含 30s 超时 / 错误分类 / 历史裁剪 / max_tokens）、STT 语音输入（Web Speech）、TTS 朗读、VRMA 动作交叉淡入、屏幕感知主动搭话（30s 冷却）、✕ 退出按钮。安全：API Key 仅存内存不落盘、CSP 由 null 收紧为白名单、baseUrl 强制 https。
 - `docs(spec)`：新增「5. 对 P2 的依赖与规避」一节——明确 P3 复用 P2 透明穿透外壳的稳定子集，制定红线 R1–R4（双模切换禁 hide/show、绝不高频 toggle、黑屏自恢复、独立 worst-case 验收），并补充验收前置与闭合联动；原「关键参考链接」顺延为 §6。
 - **M1 渲染核心（T1–T5）**：真实 VRM 1.0 加载（`MToonMaterialLoaderPlugin({ materialType: MToonNodeMaterial })`，WebGPU 卡通着色）；SpringBone 物理；眨眼/呼吸/视线（眼睛 + 头部跟随，全局光标驱动）；口型；自适应分辨率降档。加载失败降级占位立方体。
 - **M2 音频律动**：FFT 三频段分频（`splitBands/bandEnergy/mouthOpenFromMid` 纯函数 + 单测）；本地音频拖放/点选 → `AnalyserNode`；中频驱动元音口型 `aa`、低频驱动灯光/相机律动、高频驱动星光粒子；舞台场景（地面 / 霓虹环 / 星光 `InstancedMesh`）。

@@ -6,7 +6,7 @@ import { AudioReactor } from './audio/analyser';
 import { mouthOpenFromMid } from './audio/vibe';
 import { Tts } from './audio/tts';
 import { Stt } from './audio/stt';
-import { chat, loadLlmConfig, saveLlmConfig, type ChatMsg } from './ai/llm';
+import { chat, loadLlmConfig, loadPersistedConfig, saveLlmConfig, type ChatMsg } from './ai/llm';
 import { Stage } from './stage/stage';
 import { Passthrough } from './shell/passthrough';
 
@@ -60,8 +60,8 @@ scene.add(placeholder);
 let vrm: Awaited<ReturnType<typeof loadVRM>> | null = null;
 let controller: VrmController | null = null;
 
-// 桌面穿透（仅 Tauri 生效；浏览器下自动跳过）。
-const passthrough = new Passthrough();
+// 桌面穿透（仅 Tauri 生效；浏览器下自动跳过）。实例在视线变量之后创建，
+// 以便复用同一份 cursor-pos 事件驱动视线（避免重复监听）。
 
 // 视线：指针 NDC → 射线 → 目标点，驱动眼睛/头部跟随。
 const pointerNdc = new THREE.Vector2(0, 0);
@@ -70,6 +70,11 @@ const lookWorld = new THREE.Vector3();
 window.addEventListener('pointermove', (event) => {
   pointerNdc.x = (event.clientX / window.innerWidth) * 2 - 1;
   pointerNdc.y = -(event.clientY / window.innerHeight) * 2 + 1;
+});
+
+// 穿透命中复用同一份 cursor-pos 事件，顺带驱动视线（消除重复监听）。
+const passthrough = new Passthrough({
+  onCursorNdc: (x, y) => pointerNdc.set(x, y),
 });
 
 // —— 音频律动：拖入 / 选择本地音频文件 ——
@@ -107,6 +112,17 @@ function showReply(text: string): void {
   replyBubble.style.display = text ? 'block' : 'none';
 }
 
+// 对话历史最多保留的往返条数（system 之外），防止 token 与内存无限膨胀。
+const HISTORY_LIMIT = 12;
+function trimHistory(): void {
+  if (CHAT_HISTORY.length > HISTORY_LIMIT + 1) {
+    const system = CHAT_HISTORY[0];
+    const recent = CHAT_HISTORY.slice(-HISTORY_LIMIT);
+    CHAT_HISTORY.length = 0;
+    CHAT_HISTORY.push(system, ...recent);
+  }
+}
+
 async function sendChat(text: string): Promise<void> {
   const cfg = loadLlmConfig();
   if (!cfg) {
@@ -115,10 +131,12 @@ async function sendChat(text: string): Promise<void> {
     return;
   }
   CHAT_HISTORY.push({ role: 'user', content: text });
+  trimHistory();
   showReply('…思考中');
   try {
     const reply = await chat(CHAT_HISTORY, cfg);
     CHAT_HISTORY.push({ role: 'assistant', content: reply });
+    trimHistory();
     showReply(reply);
     tts.speak(reply);
   } catch (error) {
@@ -137,7 +155,7 @@ chatInput.addEventListener('keydown', (e) => {
   }
 });
 
-// ⚙ LLM 设置（OpenAI 兼容：baseUrl / apiKey / model，存 localStorage）。
+// ⚙ LLM 设置（OpenAI 兼容：baseUrl / apiKey / model；baseUrl/model 存本地，apiKey 仅内存）。
 const settingsBtn = document.createElement('div');
 settingsBtn.textContent = '⚙ LLM';
 settingsBtn.style.cssText =
@@ -152,6 +170,8 @@ micBtn.style.cssText =
 document.body.appendChild(micBtn);
 const stt = new Stt();
 micBtn.addEventListener('click', () => {
+  // 隐私告知：Web Speech 识别通常由浏览器语音服务（可能云端）完成。
+  showReply('🎤 语音识别由浏览器语音服务提供，可能上传云端');
   if (!stt.supported) {
     showReply('当前环境不支持语音识别，请用 Chrome / Edge 浏览器打开');
     return;
@@ -175,7 +195,7 @@ micBtn.addEventListener('click', () => {
 const settingsPanel = document.createElement('div');
 settingsPanel.style.cssText =
   'position:fixed;left:12px;top:44px;width:290px;color:#cde;background:rgba(20,22,30,.94);border:1px solid #345;border-radius:12px;padding:10px;font:12px system-ui,sans-serif;z-index:11;display:none;flex-direction:column;gap:6px';
-const cfg0 = loadLlmConfig();
+const persisted = loadPersistedConfig();
 const mkInput = (ph: string, val: string): HTMLInputElement => {
   const el = document.createElement('input');
   el.placeholder = ph;
@@ -184,9 +204,10 @@ const mkInput = (ph: string, val: string): HTMLInputElement => {
     'background:rgba(10,12,18,.9);border:1px solid #345;border-radius:8px;padding:4px 8px;color:#cde;font:12px system-ui';
   return el;
 };
-const baseUrlIn = mkInput('baseUrl 如 https://api.deepseek.com/v1', cfg0?.baseUrl ?? '');
-const apiKeyIn = mkInput('apiKey', cfg0?.apiKey ?? '');
-const modelIn = mkInput('model 如 deepseek-chat', cfg0?.model ?? '');
+const baseUrlIn = mkInput('baseUrl 如 https://api.deepseek.com/v1', persisted.baseUrl);
+const apiKeyIn = mkInput('apiKey（仅本次会话，不落盘）', '');
+apiKeyIn.type = 'password'; // 不明文回显
+const modelIn = mkInput('model 如 deepseek-chat', persisted.model);
 const saveBtn = document.createElement('div');
 saveBtn.textContent = '保存';
 saveBtn.style.cssText =
@@ -203,7 +224,7 @@ saveBtn.addEventListener('click', () => {
     model: modelIn.value.trim(),
   });
   settingsPanel.style.display = 'none';
-  showReply('已保存 LLM 配置');
+  showReply('已保存（baseUrl/model 本地保存，API Key 仅本次会话有效）');
 });
 
 // 屏幕感知：前台窗口变化 → 气泡主动搭话（30s 冷却，仅气泡不自动语音）。
@@ -338,12 +359,39 @@ function showFallback(message: string): void {
   }
 }
 
+/** 递归释放 VRM 网格的几何 / 材质 / 纹理，防止反复换装累积 GPU 内存。 */
+function disposeObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (Array.isArray(material)) {
+        material.forEach(disposeMaterial);
+      } else if (material) {
+        disposeMaterial(material);
+      }
+    }
+  });
+}
+function disposeMaterial(material: THREE.Material): void {
+  const record = material as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (value instanceof THREE.Texture) {
+      value.dispose();
+    }
+  }
+  material.dispose();
+}
+
 /** 挂载/替换 VRM 模型：移除旧模型与控制器，挂新的。 */
 async function mountVrm(url: string): Promise<void> {
   const nextVrm = await loadVRM(url);
   if (vrm) {
     scene.remove(vrm.scene);
     controller?.dispose();
+    disposeObject(vrm.scene); // 释放旧模型 GPU 资源
   }
   vrm = nextVrm;
   // VRM 1.0 正面朝 +Z，相机在 +Z，正对可见。
@@ -396,19 +444,20 @@ async function main(): Promise<void> {
     return;
   }
 
+  // GPU 设备丢失（驱动重置/切换）→ 停止渲染并提示，避免每帧抛错卡死无反馈。
+  const backendDevice = (
+    renderer as unknown as {
+      backend?: { device?: { lost: Promise<{ reason: string }> } };
+    }
+  ).backend?.device;
+  backendDevice?.lost.then((info: { reason: string }) => {
+    renderer.setAnimationLoop(null);
+    showFallback(`GPU 设备丢失（${info.reason}），请重启应用`);
+    console.error('[WebGPU] device lost', info);
+  });
+
   await passthrough.init();
 
-  // 穿透模式下窗口不接收鼠标事件 → 改用后端全局光标 cursor-pos 驱动视线目标。
-  try {
-    const { listen } = await import('@tauri-apps/api/event');
-    await listen<[number, number]>('cursor-pos', (e) => {
-      // 用窗口内坐标换算，修正非全屏窗口的视线偏移。
-      const ndc = passthrough.cursorToNdc(e.payload[0], e.payload[1]);
-      pointerNdc.set(ndc.x, ndc.y);
-    });
-  } catch {
-    /* 非 Tauri 环境忽略 */
-  }
 
   // 屏幕感知：监听前台窗口变化 → 主动搭话（复用后端 window_events）。
   try {
@@ -508,5 +557,17 @@ async function main(): Promise<void> {
     }
   });
 }
+
+// 卸载清理：关闭/刷新前释放音频、穿透定时器、朗读与识别，避免资源泄漏。
+window.addEventListener('beforeunload', () => {
+  try {
+    reactor.dispose();
+    passthrough.dispose();
+    tts.cancel();
+    stt.stop();
+  } catch {
+    /* 忽略清理异常 */
+  }
+});
 
 void main();

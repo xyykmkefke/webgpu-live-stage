@@ -65,4 +65,17 @@ export class AudioReactor {
     }
     this.playing = false;
   }
+
+  /** 释放 AudioContext 等资源（换装 / 卸载时调用，避免长跑泄漏）。 */
+  dispose(): void {
+    this.stop();
+    if (this.analyser) {
+      this.analyser.disconnect();
+      this.analyser = undefined;
+    }
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = undefined;
+    }
+  }
 }

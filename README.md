@@ -7,6 +7,7 @@
 - **渲染**：Three.js `^0.186`（`three/webgpu` WebGPURenderer + TSL）— 选 0.186 因 `MToonNodeMaterial` 需 r174+
 - **模型**：`@pixiv/three-vrm` / `three-vrm-animation` `^3.6`（MToon 卡通着色、SpringBone、表情、lookAt）
 - **桌面壳**：Tauri 2.12（`no_redirection_bitmap` 透明防黑屏 + 自建穿透/窗口事件/托盘，复刻 P2）
+- **AI 交互**：Web Speech（STT 识别 + TTS 朗读）+ OpenAI 兼容 LLM 对话（`/chat/completions`，Key 仅存内存）
 - **构建/测试**：Vite 5 + TypeScript 5 + Vitest 2
 
 > 说明：P3 自包含——前端用 three 生态实现后处理/粒子（不引 P1 代码），桌面壳在自身 `src-tauri` 内实现（不依赖 P2 crate）；P1/P2 仅作设计参考。
@@ -34,6 +35,12 @@ npm run tauri build -- --bundles nsis   # 打 NSIS 安装包（msi 同理）
 | 点右上角「舞台 / 伴侣」 | 切换 近景半身(伴侣) ↔ 全身+地面+星光(舞台) |
 | 鼠标移到角色/按钮之外的空白区 | 点击**穿透**到桌面；移回角色/控件即可交互 |
 | 关闭窗口 | 隐藏到系统托盘（不退出，规避 #15947）|
+| 输入框回车 | 未配置 LLM 时朗读输入文字；已配置时进入对话（回复后朗读）|
+| 点右上「🎤」 | 语音输入（Web Speech 中文识别）→ 送入对话 |
+| 点右上「⚙ LLM」 | 配置 OpenAI 兼容网关（baseUrl/model 本地保存，API Key 仅本次会话、不落盘）|
+| 点右上「动作」 | 循环切换 VRMA 动作，或回程序化待机 |
+| 前台应用切换 | 屏幕感知，按前台程序以气泡主动搭话（30s 冷却）|
+| 点「✕ 退出」 | 真正退出应用（无边框窗口无系统关闭按钮）|
 
 > 穿透命中基于「光标屏幕坐标 − 窗口位置」换算到窗口内，故窗口可任意移动。
 
@@ -66,6 +73,9 @@ npm run tauri build -- --bundles nsis   # 打 NSIS 安装包（msi 同理）
 | `src/stage/stage.ts` | 舞台地面 / 霓虹环 / 星光粒子，随频段律动 |
 | `src/shell/passthrough.ts` | 桌面穿透命中（坐标换算 + 盒/控件热区） |
 | `src/shell/coords.ts` | 屏幕坐标→窗口内 NDC 纯函数（含单测） |
+| `src/audio/stt.ts` | 语音识别（Web Speech，zh-CN） |
+| `src/audio/tts.ts` | 文本朗读（speechSynthesis，中文音色） |
+| `src/ai/llm.ts` | OpenAI 兼容对话调用；API Key 仅存内存、不落盘 |
 | `src-tauri/` | 自建 Tauri 透明壳（`pointer.rs` 光标轮询 / `window_events.rs` / tray） |
 
 ## 素材

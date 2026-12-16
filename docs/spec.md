@@ -63,3 +63,10 @@
 - 竞品对照：shinyflvre/Mate-Engine、KADHIRAVANEG/DesktopCompanion
 
 > 完整链接见根目录 `interest_projects_handbook.md` 第三章。
+## 7. 实现状态与已知差异（v0.1.0）
+
+**已实现**：VRM 1.0 + `MToonNodeMaterial` WebGPU 卡通着色、SpringBone 物理、眨眼/呼吸/视线（头+眼）、口型（aa/ih）、FFT 三频段驱动、舞台（地面/霓虹环/星光）、双模同窗口切换（无 hide/show）、透明穿透点击、拖放换装、托盘 hide-to-tray、AI 对话 / 语音输入 / 朗读 / 多动作 / 主动搭话。
+
+**未落地（规划中）**：Bloom / 屏幕空间描边、MatCap 天使环、视角边缘光（Rim Light）、Orbit/Dolly 预设运镜、SpringBone 胶囊碰撞体、伴侣模式低功耗限帧、AudioWorklet（现用 AnalyserNode，<30ms 待实测）、五元音完整口型（现 aa/ih）。
+
+**验收待判定**：红线 R3（黑屏自恢复）代码层尚未实现兜底；R4 worst-case soak 未执行；伴侣模式长时间稳定性依赖 P2 黑屏判定级闭合（见 §5）。
